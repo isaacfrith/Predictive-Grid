@@ -1,0 +1,52 @@
+# Predictive Grid bundle. Set the workspace with DATABRICKS_CONFIG_PROFILE.
+bundle:
+  name: predictive-grid
+  engine: direct
+
+include:
+  - resources/*.yml
+
+experimental:
+  scripts:
+    predeploy: ./scripts/create_catalog.sh ${var.catalog}
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for all layers
+    default: predictive_grid
+  warehouse_id:
+    description: SQL warehouse for dashboards, Genie and SQL tasks
+    lookup:
+      warehouse: Serverless Starter Warehouse
+  lakebase_project:
+    description: Lakebase Autoscaling project ID
+    default: predictive-grid
+  llm_endpoint:
+    description: Foundation model endpoint for work event extraction
+    default: databricks-llama-4-maverick
+  vision_endpoint:
+    description: Foundation model endpoint for photo defect tagging
+    default: databricks-llama-4-maverick
+  fleet_size:
+    description: Transformers in service at history_end
+    default: "10000"
+  history_end:
+    description: Last day of synthetic history, the month-end before the final bootstrap
+    default: "2026-10-31"
+  seed:
+    description: Seed for all synthetic data draws
+    default: "42"
+
+targets:
+  # Defined for portability. Only demo is deployed on Free Edition (see docs/adr/0001).
+  dev:
+    mode: development
+    variables:
+      catalog: predictive_grid_dev
+
+  demo:
+    default: true
+    presets:
+      trigger_pause_status: PAUSED
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

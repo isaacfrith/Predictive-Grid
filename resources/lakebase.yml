@@ -1,0 +1,6 @@
+resources:
+  postgres_projects:
+    lakebase_project:
+      project_id: ${var.lakebase_project}
+      display_name: Predictive Grid
+      pg_version: 17

@@ -1,0 +1,182 @@
+# Design decisions
+
+Record of the design grilling held on 2026-11-06 against the Transformer Predictive Maintenance POC build spec (dated 6 Nov 2026). Where this differs from that spec, this record wins.
+
+**Status: confirmed by Isaac on 2026-11-06.**
+
+Vocabulary is in [GLOSSARY.md](../GLOSSARY.md). The harder-to-reverse decisions are in [docs/adr/](./adr/).
+
+## Interpreted answers
+
+These two answers needed interpreting, and the readings were confirmed along with the design:
+
+- **Q21, answered "admin only":** read as accepting the recommendation, with `serving` readable only by admins.
+- **Q35, answered "just make it work on the laptop":** read as the Network Map being laptop-only, with the field screens staying mobile-first because voice capture runs on an iPhone.
+
+## Decisions
+
+"Rec" means the recommendation was accepted as asked.
+
+### Platform and process
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q1 | Workspace | Use the `DEFAULT` profile, `https://dbc-29206da5-d734.cloud.databricks.com`. | Rec |
+| Q2 | Demo format | Live, presented by Isaac, on an iPhone, with a recorded backup of the retrain and voice steps. No fixed date. | Rec, iPhone instead of Android |
+| Q10 | Build process | Use the installed plugin skills rather than installing the AI Dev Kit. The repo root is the bundle root. Stop for review after each phase, with commits on a feature branch. | Rec |
+| Q11, Q15 | Naming | Predictive Grid in the UI. `predictive-grid` for the bundle, app and Lakebase project; `predictive_grid` for the catalog. | "call it predictive grid", then Rec |
+| Q12 | Audience and terms | Build here for self-learning, keep it portable through bundle variables, and redeploy to a paid workspace before showing it to Zinfra or a network owner. | Rec |
+| Q14 | Environments | Keep `dev` and `demo` targets but deploy only `demo`. All schedules paused, with the runbook triggering jobs. | Rec |
+| Q17 | Delta Sharing | Build everything in this one workspace. Try the shares and an open recipient; if blocked, keep the SQL and mark the check unmet. | "just build it all in one workspace" |
+| Q24 | Bundle scope | `engine: direct` with Beta `postgres_*` resources. Idempotent setup tasks for groups (if any), row filter functions, Postgres DDL, shares and native CDF. | Rec |
+
+### Scope and geography
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q7 | Timeline | `history_end` variable, set to the last month-end before the final bootstrap (2026-10-31 as of this record). The validation year moves with it. | Rec |
+| Q27 | Study area | One bay-coast area of Melbourne instead of all Victoria. Still add ABS postal areas and a Natural Earth coastline. Licences to be verified and added to the About page. | Changed by Isaac |
+| Q30 | Area and owners | The whole rim of Port Phillip Bay, split into three fictional owners: `baycoast` (Port Melbourne to Frankston), `peninsula` (Mornington Peninsula), `bellarine` (Geelong, the Bellarine, the Surf Coast). These replace `northgrid` and `ranges_power`. | Rec |
+| Q31 | Fleet size | 10,000 transformers, each on a real OSM pole, tested at 3,000 first. Replaces the 30,000 target and Q13's scale-up rule. The spec's "top up along lines" step is removed. | Rec |
+| Q13 | Test-first and meter data | Test small and measure compute before scaling. About 20M stored meter reads (2 feeders, about 50 days). Checks scale with `fleet_size` at ±1%. | Rec, target replaced by Q31 |
+
+### Data generation
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q5 | Thermal ageing | Hazard uses `exp(β · z(aged_years given age))`, with β set so +1σ is about ×1.6. Pre-2021 ageing is backfilled from each unit's 2021–26 rate, plus noise. | Rec |
+| Q6 | Failure rules | A replacement with a `failure_mode` is a failure; without one it's censored. Each replacement closes the old asset and opens a new `transformer_id` on the same pole. The fleet count means in-service units at the end of the history. Ratings run 1 (best) to 5 (worst). | Rec, plus manual entry |
+| Q8 | Weather | Drop Open-Meteo. SILO gridded NetCDF from AWS is the only weather source, and `silo_api_email` is removed. | Rec |
+| Q9 | Load | Compute fleet load per transformer from shared load shapes, without storing half-hourly data. Store meter-level reads for sample feeders only. | Rec, volumes reduced by Q13 |
+| Q19 | Manual failure entry | The form supports `fault` directly, with `failure_mode` required (`unknown` allowed). A fault with no replacement marks the unit `failed_awaiting_replacement`, closes its lifetime as failed and removes it from scoring. A later replacement opens the new asset without counting a second failure. Voice and form follow the same rules. | Rec |
+| Q36 | Repair after a Fault | The Transformer returns to service, the Failure is withdrawn, and the Fault counts as a prior repair. Only affects app events, since synthetic Faults are always followed by a Replacement. | Rec |
+| Q37 | New Transformer after a Replacement | Same kVA, phases and Pole as the old one, installed on the event date, with an optional manufacturer on the form that defaults to `Unknown`. | Rec |
+| Q20 | Failure rate | Failures 0.6–1.0% a year; all replacements no more than 1.5%. Disclosed on the About page and in the runbook as above the published evidence. | Rec |
+| Q28 | Storms | Regional events covering nearby cells, averaging about 10–20 storm days per cell per year, favouring hot, wet days. | Rec |
+| Q32 | Bad batch | About 1,000 Voltaris 2008–2010 units (10% of the fleet) at ×4. Revisit with the user if the shift is too faint. Replaces the sizes in Q3 and Q4. | Rec |
+
+### Model
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q4 | Batch reveal | `install_year` replaces `install_decade`, with no purpose-built batch flag. Test: the batch is the top-lift cohort among units under 25 years old and in the top three SHAP drivers within that group. Numbers to be confirmed on generated data. | Rec |
+| Q18 | Model | XGBoost `survival:aft`, with `age_years` and a time-from-snapshot label, and a Cox baseline on a sample. Monthly feature table; training uses quarterly snapshots plus every snapshot from units that failed. | Rec |
+| Q29 | Bands and summer | Fleet-wide percentile bands: low below 70, medium 70–90, high 90–98, critical top 2%. The retrain story shows `p_fail_12m` and rank. Genie answers "at risk this summer" as units currently high or critical, and says this is 12-month risk. | Rec |
+
+### Serving, governance and write-back
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q16 | Access | Isaac is the only user and can access everything: no invited logins and no `pg_*` groups. | "just let me access everything" |
+| Q21 | Serving layer | Unfiltered, admin-only `serving` schema as the base for Lakebase sync and shares. Row filters and masks are declared in the pipeline. Snapshot sync. The "CDF on all gold tables" rule is dropped. | "admin only" (see above) |
+| Q25 | Owner view | Filters and masks read one-row `ref.demo_persona` (`all` or an owner). Jobs read unfiltered tables. Not a security boundary. | Rec |
+| Q22 | Write-back | Native Lakebase CDF if available, otherwise a watermark job. Append-only bronze with one row per event version. `silver.work_event` keeps the latest with `AUTO CDC`. Row filters stay downstream. | Rec |
+| Q26 | Write-back trigger | If native CDF isn't available, saving an event starts `lakebase_to_bronze`, with concurrent saves queued into one run. Pipeline refresh stays a runbook step. | Rec |
+
+### App and demo
+
+| # | Topic | Decision | Answer |
+|---|---|---|---|
+| Q3 | Retrain story | Hold back recent batch fault records, replay them through the app's write path alongside the live event, and say so out loud. Start the retrain, then switch to a run finished beforehand. Compare both models on the same validation window. About 25 records, per Q32. | Rec |
+| Q23 | Voice | iPhone Safari only, tap-to-start and tap-to-stop, editable transcript, typed notes through the same extraction. Device test first in phase 6. `bronze.audio` removed. | Rec |
+| Q33 | Pole and line status | Add synthetic pole and span records with rule-based `ok`, `monitor` or `replace`, driven by age, coastal exposure and noise. Transformers remain the only modelled and logged assets. A transformer is "replace" if critical, rated 5 or `failed_awaiting_replacement`. | Rec (option B) |
+| Q34 | Drawing lines | Spans connect nearby real poles within each feeder (minimum spanning tree with a maximum span length). Mapped lines at 66 kV and above are excluded. Banner: "Real public pole locations (OSM). Network, status and risk are synthetic." | Rec |
+| Q35 | Network Map | New screen with clusters coloured by worst status when zoomed out, poles and transformers then spans as you zoom in, filters for owner, status and asset type, tap cards linking to Asset Detail and Log Work. Visible-area loading from Lakebase under 2 seconds. Laptop only. The owner filter is a convenience, not governance. | "just make it work on the laptop" (see above) |
+
+## Spec fixes
+
+Applied unless the user objects. None was objected to.
+
+- **Training labels:** Censored at the split date, to avoid leaking validation-year outcomes.
+- **`gold.feeder_summary`:** Average risk moves out of the pipeline, since it depends on scores that don't exist on the first run.
+- **Dashboard:** `embed_credentials: false`, so row filters apply per viewer.
+- **Work event volume:** Expected count is about 40–45k at the original 30,000-unit fleet, not 200k; it scales down with the fleet. No events are invented to reach a target.
+- **Quarantine:** Bad rows are split out explicitly, since expectations don't route them to a table.
+- **Phases:** All nine (0–8) are built; the spec says eight.
+- **`ml.predictions_history`:** Backfilled by scoring the validation year during bootstrap, so the actual vs predicted chart isn't empty.
+- **Scoring date:** Uses the latest load and weather snapshot up to `history_end`, plus app events up to now. `score_date` is the real run date.
+- **Lineage:** Shown at table and column level from `bronze.app_work_event` onward. Unity Catalog doesn't trace an individual record, and the Lakebase hop may not appear.
+- **"Within seconds":** Refers to the structured record in Lakebase. Reaching bronze keeps the 2-minute target.
+- **`truth` isolation:** A test fails if `src/ml` references `truth.*`, because grants can't enforce it for a single admin user.
+- **Secrets:** No secret scope unless something needs one.
+
+## Changes to the acceptance list
+
+- Fleet check becomes 10,000 ±1%.
+- Public sources: SILO, DataVic, CER, OSM, Ausgrid, ABS postal areas and Natural Earth coastline.
+- The owner check runs through the persona. "Owners can't read `truth.*`" is removed.
+- External Delta Sharing is best effort.
+- The batch test is as in Q4.
+- Network Map is added.
+
+## Findings
+
+From checks run on 2026-11-06.
+
+**Workspace**
+
+- Almost certainly Free Edition. This is inferred from its limits and what's installed; no API confirmed it.
+- One 2X-Small warehouse. One `battery-box` app already counts toward the limit of 3.
+- No Lakebase projects yet. The API responds, but creating one is the real test.
+- Metastore Delta Sharing scope is `INTERNAL`. Workspace admins hold `CREATE_RECIPIENT` and `CREATE_SHARE`.
+- Chat endpoints include `databricks-llama-4-maverick` and `databricks-gpt-oss-120b`. There's no Claude or GPT vision endpoint.
+
+**[Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)** (page updated 2026-10-18)
+
+- No commercial use.
+- Fair-use compute quota with no published number. Going over shuts compute down for the day, or in extreme cases the month.
+- One warehouse, 5 concurrent job tasks, one active pipeline per type, one Lakebase project, up to 3 apps.
+- Apps stop after 24 hours. No account console or SCIM.
+
+**Internet access from serverless**
+
+- SILO S3, SILO API, DataVic, CER, Open-Meteo and PyPI responded.
+- Overpass timed out, though it worked from a laptop, so an OSM snapshot in the volume is the likely route.
+- Ausgrid returned 404 on a guessed URL, so the correct URL still needs finding.
+
+**OSM in the bay bounding box** (lat −38.55 to −37.85, lon 144.30 to 145.30, not clipped to the shore)
+
+- 33,702 poles and about 140 transformers.
+- `minor_line`: 669 km across 1,746 ways.
+- `line`: 1,917 km, many of them 66–500 kV.
+
+**Platform docs** (read 2026-11-06)
+
+- Tables and materialized views with their own row filter can't be shared. Views can be shared, including to open recipients.
+- Behaviour of row-filtered sources in synced tables is undocumented. Synced materialized views are effectively snapshot-only, which is inferred from community threads.
+- Lakebase Change Data Feed is Public Preview with about a 15-second flush. It writes an append-only `lb_<table>_history` table, its destination catalog can't be on default storage, and it has no bundle resource.
+- Published dashboards with embedded credentials query as the publisher. Non-embedded dashboards evaluate filters per viewer.
+- Web Speech on iOS Safari is partial. It needs Siri enabled, may not work from a Home Screen app, and has reports of early stops and duplicated text. iOS Chrome is unverified.
+
+**Failure rates**
+
+Evidence is indirect: the Category Analysis RIN data itself wasn't retrieved. Rates calculated from AER business case documents:
+
+| Source | Basis | Annual % |
+|---|---|---|
+| JEN | About 11 pole-type failures of 4,238 | 0.26 |
+| Ergon | About 200 failures of 102,742 | 0.19 |
+| Energex | 171 defects of 53,707 | 0.32 |
+| Powercor | Forecast replacement | About 1 |
+| United Energy | Forecast replacement | About 1.4 |
+
+## Phase 0 results
+
+From the deploy on 2026-11-06.
+
+- **Catalog:** The bundle's catalog resource fails on Default Storage, but SQL works, so a `predeploy` script creates it. This uses an experimental bundle hook.
+- **Native CDF:** Not available. The API returns "Lakebase CDF is not supported for catalogs using Default Storage". Write-back uses the watermark job and app trigger (Q22, Q26).
+- **Lakebase:** Project `predictive-grid` deploys from the bundle on Postgres 17, with a `production` branch and a fixed 1 CU compute.
+- **Lakebase suspend:** Reports 86,400 seconds. Changing it returns "cannot be modified for this workspace tier", so its effect on the quota needs watching.
+- **Deferred to phase 5:** The `fieldapp` database. The spec's `dev` branch is left out while only `demo` is deployed.
+
+## Unproven until built
+
+| Risk | Tested in | If it fails |
+|---|---|---|
+| Synced table and database bundle resources work on Free Edition | Phase 5 | Move resources to setup tasks |
+| Compute quota handles 10,000 units | Phase 2 | Go back to the user before cutting further |
+| Bad batch and retrain shift are visible enough | Phases 2–4 | Go back to the user before changing the multiplier |
+| `llama-4-maverick` handles extraction and photo tags | Phase 6 | Go back to the user about photo tagging |
+| Voice works reliably on the iPhone | Phase 6 | Typed notes, with voice optional |
+| Open sharing is allowed | Phase 7 | Keep the SQL and mark the check unmet |

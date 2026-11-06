@@ -1,0 +1,44 @@
+resources:
+  schemas:
+    ref:
+      catalog_name: ${var.catalog}
+      name: ref
+      comment: Public reference data and demo settings
+    bronze:
+      catalog_name: ${var.catalog}
+      name: bronze
+      comment: Raw ingested, synthetic and app event data, append-only
+    silver:
+      catalog_name: ${var.catalog}
+      name: silver
+      comment: Cleaned, typed and deduplicated data with conformed keys
+    gold:
+      catalog_name: ${var.catalog}
+      name: gold
+      comment: Row-filtered business tables for owner views
+    ml:
+      catalog_name: ${var.catalog}
+      name: ml
+      comment: Features, training sets, models and prediction history
+    serving:
+      catalog_name: ${var.catalog}
+      name: serving
+      comment: Unfiltered, admin-only base for Lakebase sync and shares (see docs/adr/0002)
+    truth:
+      catalog_name: ${var.catalog}
+      name: truth
+      comment: Hidden synthetic ground truth. Never read by the model pipeline or shared
+
+  volumes:
+    raw_files:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.bronze.name}
+      name: raw_files
+      volume_type: MANAGED
+      comment: Downloaded public source files
+    photos:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.bronze.name}
+      name: photos
+      volume_type: MANAGED
+      comment: Inspection photos from the field app

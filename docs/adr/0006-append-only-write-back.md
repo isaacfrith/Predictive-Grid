@@ -1,0 +1,3 @@
+# Append-only write-back with latest version resolved in silver
+
+The spec's fallback `MERGE` into `bronze.app_work_event` conflicts with its own append-only bronze rule and with streaming reads. Bronze instead stores one row per event version, and `silver.work_event` keeps the latest using `AUTO CDC`, keyed on `event_id` and ordered by `updated_at`. This matches the shape of native Lakebase Change Data Feed, so either source can be used without changing the pipeline. Row filters stay downstream, because adding one to a CDF destination table stops writes. Phase 0 confirmed native CDF isn't available on this workspace's Default Storage catalogs, so the watermark job is what runs here.

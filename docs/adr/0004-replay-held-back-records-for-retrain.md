@@ -1,0 +1,3 @@
+# Replay held-back field records for the retrain story
+
+One logged event among roughly a million or more training rows can't visibly change the model, so any shift would mostly be retraining noise. We leave about 25 recent Bad Batch fault records out of the first training run, replay them through the app's write path alongside the live event, and switch to a retrain that finished beforehand. The presenter must say out loud that the replayed records, not the single live event, cause the shift, and that the retrain shown was prepared in advance. Both models are compared on the same validation window.

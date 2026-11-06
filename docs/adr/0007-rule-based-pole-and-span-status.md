@@ -1,0 +1,3 @@
+# Rule-based status for poles and spans, not survival models
+
+The map should show which poles and lines need replacing, but only transformers are modelled. Poles and spans get synthetic records with rule-based `ok`, `monitor` or `replace` status, labelled so they aren't mistaken for predictions; full survival models for them would be a separate project. Mapped distribution lines are too patchy (669 km of `minor_line` against 33,702 poles), so spans are inferred by connecting nearby real poles within a feeder and are not real conductor routes. Because this puts fake replacement flags on real public infrastructure locations, the map always shows a banner saying the network, status and risk are synthetic.

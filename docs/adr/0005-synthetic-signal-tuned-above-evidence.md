@@ -1,0 +1,3 @@
+# Tune synthetic failure signal above the published evidence
+
+Australian business cases point to real failure rates of about 0.2–0.3% a year, which would leave a 10,000-unit fleet with too few failures for stable results. We deliberately use 0.6–1.0% a year, a Bad Batch of about 1,000 units at ×4, and thermal ageing measured against same-age peers, because the spec's literal "aged-years above calendar age" almost never fires at typical loads. The About page and runbook disclose that the rates exceed the evidence, and these results say nothing about real transformer fleets. The batch acceptance test also looks within units under 25 years old, because a minority cohort can't rank at the top of fleet-wide SHAP.

@@ -1,0 +1,3 @@
+# Row filters driven by a demo persona, not user identity
+
+There is only one user, so filters and masks read a one-row `ref.demo_persona` table instead of the group membership checks in the spec, letting the real filter mechanism show each owner's view from one login. This is **not a security boundary**: anyone who can change the row sees everything, and it can't prove an owner is locked out of `truth.*`, so that acceptance check was removed. All jobs read unfiltered tables so a switched persona can't skew training or scoring. Any real multi-user deployment must replace this with identity-based filters.
