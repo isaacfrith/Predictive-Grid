@@ -1,0 +1,80 @@
+resources:
+  jobs:
+    ingest_public:
+      name: predictive-grid ingest_public
+      # STANDARD: batch refresh with no deadline.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      schedule:
+        quartz_cron_expression: 0 0 3 1 * ?
+        timezone_id: Australia/Melbourne
+      environments:
+        - environment_key: ingest
+          spec:
+            environment_version: "4"
+            dependencies:
+              - aiohttp==3.14.5
+              - fsspec==2026.9.0
+              - h5netcdf==1.8.2
+              - h5py==3.16.0
+              - openpyxl==3.1.5
+              - pyshp==3.1.6
+              - requests==2.34.2
+              - shapely==2.2.0
+              - xarray==2026.9.0
+      tasks:
+        - task_key: datavic
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/datavic.py
+            parameters: &ingest_args
+              - --catalog
+              - ${var.catalog}
+              - --bbox=${var.study_area_bbox}
+              - --history-end
+              - ${var.history_end}
+        - task_key: cer
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/cer.py
+            parameters: *ingest_args
+        - task_key: osm
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/osm.py
+            parameters: *ingest_args
+        - task_key: ausgrid
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/ausgrid.py
+            parameters: *ingest_args
+        - task_key: abs_postal
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/abs_postal.py
+            parameters: *ingest_args
+        # Runs after the others to stay within Free Edition's limit of 5 concurrent tasks.
+        - task_key: silo
+          environment_key: ingest
+          depends_on:
+            - task_key: datavic
+            - task_key: cer
+            - task_key: osm
+            - task_key: ausgrid
+            - task_key: abs_postal
+          run_if: ALL_DONE
+          spark_python_task:
+            python_file: ../src/ingest/silo.py
+            parameters: *ingest_args
+        - task_key: checks
+          environment_key: ingest
+          depends_on:
+            - task_key: silo
+          run_if: ALL_DONE
+          spark_python_task:
+            python_file: ../src/ingest/checks.py
+            parameters: *ingest_args

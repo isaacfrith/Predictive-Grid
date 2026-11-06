@@ -27,6 +27,9 @@ variables:
   vision_endpoint:
     description: Foundation model endpoint for photo defect tagging
     default: databricks-llama-4-maverick
+  study_area_bbox:
+    description: Study area as south,west,north,east, from Port Melbourne to Anglesea and Cape Schanck
+    default: "-38.55,144.10,-37.80,145.35"
   fleet_size:
     description: Transformers in service at history_end
     default: "10000"

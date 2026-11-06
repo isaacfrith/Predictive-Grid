@@ -35,7 +35,7 @@ These two answers needed interpreting, and the readings were confirmed along wit
 | # | Topic | Decision | Answer |
 |---|---|---|---|
 | Q7 | Timeline | `history_end` variable, set to the last month-end before the final bootstrap (2026-10-31 as of this record). The validation year moves with it. | Rec |
-| Q27 | Study area | One bay-coast area of Melbourne instead of all Victoria. Still add ABS postal areas and a Natural Earth coastline. Licences to be verified and added to the About page. | Changed by Isaac |
+| Q27 | Study area | One bay-coast area of Melbourne instead of all Victoria. Still add ABS postal areas and a coastline source. Natural Earth was replaced by the OSM coastline in phase 1 because it was too coarse. Licences to be verified and added to the About page. | Changed by Isaac |
 | Q30 | Area and owners | The whole rim of Port Phillip Bay, split into three fictional owners: `baycoast` (Port Melbourne to Frankston), `peninsula` (Mornington Peninsula), `bellarine` (Geelong, the Bellarine, the Surf Coast). These replace `northgrid` and `ranges_power`. | Rec |
 | Q31 | Fleet size | 10,000 transformers, each on a real OSM pole, tested at 3,000 first. Replaces the 30,000 target and Q13's scale-up rule. The spec's "top up along lines" step is removed. | Rec |
 | Q13 | Test-first and meter data | Test small and measure compute before scaling. About 20M stored meter reads (2 feeders, about 50 days). Checks scale with `fleet_size` at ±1%. | Rec, target replaced by Q31 |
@@ -103,7 +103,7 @@ Applied unless the user objects. None was objected to.
 ## Changes to the acceptance list
 
 - Fleet check becomes 10,000 ±1%.
-- Public sources: SILO, DataVic, CER, OSM, Ausgrid, ABS postal areas and Natural Earth coastline.
+- Public sources: SILO, DataVic, CER, OSM (including coastline), Ausgrid and ABS postal areas.
 - The owner check runs through the persona. "Owners can't read `truth.*`" is removed.
 - External Delta Sharing is best effort.
 - The batch test is as in Q4.
@@ -169,6 +169,27 @@ From the deploy on 2026-11-06.
 - **Lakebase:** Project `predictive-grid` deploys from the bundle on Postgres 17, with a `production` branch and a fixed 1 CU compute.
 - **Lakebase suspend:** Reports 86,400 seconds. Changing it returns "cannot be modified for this workspace tier", so its effect on the quota needs watching.
 - **Deferred to phase 5:** The `fieldapp` database. The spec's `dev` branch is left out while only `demo` is deployed.
+
+## Phase 1 results
+
+From the ingestion runs on 2026-11-06. Study area bounding box: `-38.55,144.10,-37.80,145.35`.
+
+| Table | Rows | Note |
+|---|---|---|
+| `bronze.silo_daily` | 626,220 | 2021-01-01 to 2026-10-31 |
+| `ref.bushfire_prone_area` | 22 | By local government area |
+| `ref.postcode_solar` | 135,280 | Postcodes 3000–3999, data as at 2026-09-30 |
+| `ref.osm_power_points` | 42,313 | |
+| `ref.osm_power_lines` | 3,414 | Includes transmission voltages, to be filtered in phase 2 |
+| `ref.coastline` | 136 | OSM ways |
+| `ref.load_profile_shapes` | 848,064 | Mean half-hour by customer, category, month and day type |
+| `ref.postal_area` | 192 | ABS 2021 |
+
+- **Coastline:** Natural Earth 1:10m put known beaches up to 2.0 km from the shore, too coarse for the 2 km coastal rule. The OSM coastline puts them 0.03–0.33 km away.
+- **SILO:** Range reads clip each 400 MB annual file to the study area, and the volume keeps the clip rather than the full file. The first full read took about 38 minutes.
+- **Ausgrid:** The dataset is no longer on Ausgrid's site, so it comes from the Internet Archive's copy.
+- **Overpass:** Worked from serverless this time, unlike the earlier check. If it fails, the task reuses the saved snapshot, and `scripts/fetch_osm_snapshot.sh` can upload one from a laptop.
+- **Replacing tables:** Each run overwrites its table, and the raw volume keeps the replayable copy.
 
 ## Unproven until built
 
