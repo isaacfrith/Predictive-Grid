@@ -12,6 +12,12 @@ databricks bundle deploy -t demo
 
 The deploy creates the catalog through SQL first, because Default Storage catalogs can't be created by the bundle's catalog resource.
 
+## Test
+
+```bash
+uv run --no-project --python 3.12 --with pytest --with pandas --with openpyxl --with pyshp --with shapely --with requests --with fsspec --with xarray --with h5netcdf --with h5py pytest tests
+```
+
 ## Docs
 
 - [Design decisions](docs/design-decisions.md)

@@ -31,7 +31,7 @@ def parse(content: bytes) -> pd.DataFrame:
     )
     dates = pd.to_datetime(long["date"], format="%d/%m/%Y")
     long["month"] = dates.dt.month
-    long["day_type"] = dates.dt.dayofweek.map(lambda day: "weekend" if day >= 5 else "weekday")
+    long["day_type"] = dates.dt.day_of_week.map(lambda day: "weekend" if day >= 5 else "weekday")
     # Slot 0 is the half hour ending 0:30, so slot 47 is the half hour ending at midnight.
     long["half_hour"] = long["time_ending"].map({column: index for index, column in enumerate(time_columns)})
 

@@ -54,6 +54,7 @@ def combine(frames: dict[str, list[pd.DataFrame]], history_end: dt.date) -> pd.D
     combined = combined.dropna(subset=list(frames), how="all")  # Sea cells have no values
     combined = combined[combined["time"].dt.date <= history_end]
     combined["date"] = combined.pop("time").dt.date
+    combined[list(frames)] = combined[list(frames)].round(1)  # SILO's precision, without float noise
     combined["lat"] = combined["lat"].round(2)
     combined["lon"] = combined["lon"].round(2)
     combined["grid_cell"] = combined["lat"].map("{:.2f}".format) + "_" + combined["lon"].map("{:.2f}".format)

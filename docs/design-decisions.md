@@ -172,24 +172,41 @@ From the deploy on 2026-11-06.
 
 ## Phase 1 results
 
-From the ingestion runs on 2026-11-06. Study area bounding box: `-38.55,144.10,-37.80,145.35`.
+From the clean rebuild on 2026-11-07, which passed from empty tables and an empty raw volume with no retries. Study area bounding box: `-38.55,144.10,-37.80,145.35`.
 
 | Table | Rows | Note |
 |---|---|---|
 | `bronze.silo_daily` | 626,220 | 2021-01-01 to 2026-10-31 |
 | `ref.bushfire_prone_area` | 22 | By local government area |
 | `ref.postcode_solar` | 135,280 | Postcodes 3000–3999, data as at 2026-09-30 |
-| `ref.osm_power_points` | 42,313 | |
-| `ref.osm_power_lines` | 3,414 | Includes transmission voltages, to be filtered in phase 2 |
+| `ref.osm_power_points` | 42,585 | Live data, up from 42,313 the day before |
+| `ref.osm_power_lines` | 3,448 | Includes transmission voltages, to be filtered in phase 2 |
 | `ref.coastline` | 136 | OSM ways |
 | `ref.load_profile_shapes` | 848,064 | Mean half-hour by customer, category, month and day type |
 | `ref.postal_area` | 192 | ABS 2021 |
 
 - **Coastline:** Natural Earth 1:10m put known beaches up to 2.0 km from the shore, too coarse for the 2 km coastal rule. The OSM coastline puts them 0.03–0.33 km away.
-- **SILO:** Range reads clip each 400 MB annual file to the study area, and the volume keeps the clip rather than the full file. The first full read took about 38 minutes.
+- **SILO:** Range reads clip each 400 MB annual file to the study area, and the volume keeps the clip rather than the full file. A read from nothing takes about 37 minutes, and about 6 when finished years are reused.
 - **Ausgrid:** The dataset is no longer on Ausgrid's site, so it comes from the Internet Archive's copy.
 - **Overpass:** Worked from serverless this time, unlike the earlier check. If it fails, the task reuses the saved snapshot, and `scripts/fetch_osm_snapshot.sh` can upload one from a laptop.
 - **Replacing tables:** Each run overwrites its table, and the raw volume keeps the replayable copy.
+- **SILO min above max:** 19 rows have a minimum 0.1–0.2 °C above the maximum, because SILO interpolates them separately. Bronze keeps them and silver must correct them.
+- **Postcode 3920:** HMAS Cerberus has no entry in the CER data, so it's a named exception in the checks.
+- **Pole coverage:** Uneven, with 18,960 poles around Geelong, the Bellarine and the Surf Coast, 8,471 bayside and 3,462 on the Mornington Peninsula. These are rough boxes that don't cover every pole. Phase 2 needs to set each owner's share explicitly.
+- **OSM changes between runs:** Each run re-downloads a live snapshot, so the fleet can change even with a fixed seed. Phase 2 needs to pin it.
+
+**Licences**
+
+| Source | Licence | Verified from |
+|---|---|---|
+| ABS postal areas | CC BY 4.0 | ABS boundary file metadata and copyright page |
+| CER postcode data | CC BY 4.0 | CER site-wide copyright page; the data files weren't checked for different terms |
+| SILO | CC BY 4.0 | SILO access page |
+| DataVic Bushfire Prone Areas | CC BY 4.0 | DataVic catalogue record |
+| OpenStreetMap | ODbL, with share-alike if derived data is distributed | OSM copyright page |
+| Ausgrid solar home data | No explicit licence found | Archived page and data notes share it with "other interested parties" and accept no liability |
+
+The spec's "CC BY" for Ausgrid couldn't be confirmed. That needs revisiting before any use beyond this personal project.
 
 ## Unproven until built
 

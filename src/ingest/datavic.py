@@ -26,8 +26,12 @@ def feature_url(bbox: Bbox) -> str:
 
 
 def parse(content: bytes) -> pd.DataFrame:
+    collection = json.loads(content)
+    if collection["numberReturned"] != collection["numberMatched"]:
+        raise ValueError(f"WFS returned {collection['numberReturned']} of {collection['numberMatched']} features")
+
     rows = []
-    for feature in json.loads(content)["features"]:
+    for feature in collection["features"]:
         properties = feature["properties"]
         rows.append(
             {
