@@ -274,6 +274,56 @@ From the `refresh` run on 2026-11-08. The spec wasn't available for this phase, 
 - **Re-running the generator:** `synth_generate` overwrites `bronze.work_event_history`, which the pipeline reads as a stream. After a new generation, the pipeline needs a full refresh. That's safe, because the append-only `bronze.app_work_event` still holds every app event.
 - **Setup fix:** This workspace rejects a CHECK constraint inside `CREATE TABLE`, so the persona's allowed values are added with `ALTER TABLE`.
 
+## Phase 4 results
+
+From the `ml_train` run on 2026-11-08, which registered version 3 of `predictive_grid.ml.transformer_failure` as Champion. The spec wasn't available for this phase either, so the layout below was designed from this record and needs review. All checks passed. A run takes about 16 minutes: features 4.2, train 2.0, score 0.7, checks 0.4 and the pipeline 8.7. `ml_score` runs the same tasks without training.
+
+**Layout**
+
+| Table | Grain | Notes |
+|---|---|---|
+| `ml.transformer_features_monthly` | Transformer and month-end, from 2021-07 to `history_end`, while in service | Load, weather and storms over the trailing 12 months. Work Events count only once `entered_at` has passed, so late entries can't leak back |
+| `ml.transformer_features_current` | In-service Transformer | Snapshot at `history_end`, age as of today, and Work Events up to now, including app and replayed ones |
+| `ml.predictions` | In-service Transformer | `p_fail_12m`, `risk_rank`, `risk_percentile`, `risk_band`, the top 3 `drivers` and `model_version`. Overwritten on each scoring run, and joined into `serving.transformer` |
+| `ml.predictions_history` | Transformer, score date and model version | Every scoring run is appended. A new Champion also adds `backtest-{version}` rows: the backtest model's scores for each month of the validation year, for actual-against-predicted |
+| `ml.model_evaluation` | Model version and model | AUC, top 10% capture, Brier score, and expected and actual Failures over the validation year, for XGBoost and the Cox baseline |
+| `ml.driver_importance` | Segment and feature | Mean absolute SHAP for the `fleet` and `under_25_years` segments, with a rank |
+
+**Model**
+
+- **Labels:** The backtest model's labels are censored at the split date, `history_end` minus 12 months, and it's validated on the next year from the split-date snapshot. The production model is fitted on the whole history with the same settings.
+- **Distribution:** The AFT model uses the extreme value distribution with scale 0.35, so lives are Weibull with shape about 3, a rising hazard. Scoring reads the distribution and scale from the registered booster, so the two can't drift apart.
+- **Features:** The trailing 12-month weather and storm windows stay in the feature table but are left out of the model. Every unit sees nearly the same values in a given month, so the trees used them as a calendar. With them, the backtest expected 343 Failures against 54 and AUC was 0.76. Without them, it expected 66 and AUC rose to 0.81. Weather relative to the fleet mean for each month was tried and was unstable (702 expected in one month). Location still comes through coastal distance and the bushfire zone.
+- **Champion:** A new version becomes Champion if none exists, otherwise Challenger. Promotion is left to Phase 5.
+- **Replace Status:** Every Transformer gets one in `serving.transformer`. It's `replace` if failed awaiting replacement, critical, or rated 5; `monitor` if high or rated 4; `ok` otherwise; and empty once decommissioned.
+
+**Q4 check, changed with the user's agreement**
+
+Before the replay, the Bad Batch has 19 visible Failures, and only one falls in the last 3 years, since the recent ones are the 25 held back (ADR 0004). A strict "top cohort" test also lost to cohorts of 20 units. So the check now applies only once replayed records exist, and the first model records the result without failing. It requires all three of:
+
+- a lift of at least 2.5x against units installed 2005–2013;
+- a Bad Batch year among the top 3 cohorts under 25, counting only cohorts of at least 50 units;
+- `install_year` among the top 3 SHAP drivers under 25.
+
+A probe on the earlier model, with the held-back faults added in memory, raised the lift from 1.7x to 3.8x and put 135 batch units in the top 10% (19 before).
+
+**Results**
+
+| Check | Result |
+|---|---|
+| Scored against in service | 9,999 against 9,999 |
+| Risk Band shares | 2%, 8%, 20% and 70%, exactly on target |
+| Backtest AUC | XGBoost 0.807 against Cox 0.819 |
+| Top 10% capture | XGBoost 44% against Cox 37% |
+| Expected against actual Failures in the validation year | XGBoost 66 and Cox 74, against 54 |
+| Bad Batch lift against same-era peers, before replay | 2.95x (recorded only) |
+| Top cohorts under 25, before replay | Voltaris 2008 (3.2x), Voltaris 2009 (2.3x), Northbank 2009 (2.1x) |
+| `install_year` rank among drivers under 25 | 1 |
+| Replace Status, in service | 1,005 `replace`, 1,301 `monitor`, 7,693 `ok` |
+
+- **Cox:** Cox still edges XGBoost on AUC, but XGBoost catches more Failures in its top 10%, which is what the replacement list uses. Neither result fails a check.
+- **Earlier attempts:** Versions 1 and 2 (normal distribution, then Weibull with the weather windows) stay in the registry, unaliased. Their rows were removed from `ml.predictions_history` and `ml.model_evaluation`.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |

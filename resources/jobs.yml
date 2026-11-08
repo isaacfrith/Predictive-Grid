@@ -177,3 +177,101 @@ resources:
           spark_python_task:
             python_file: ../src/pipeline/checks.py
             parameters: *catalog_args
+
+    ml_train:
+      name: predictive-grid ml_train
+      # STANDARD: the bootstrap and the demo's prepared retrain both run ahead of time.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: ml
+          spec:
+            environment_version: "4"
+            dependencies: &ml_dependencies
+              - xgboost==3.4.1
+              - lifelines==0.30.3
+              - scikit-learn==1.9.1
+              - scipy==1.18.1
+              - mlflow-skinny[databricks]==3.18.0
+      tasks:
+        - task_key: features
+          environment_key: ml
+          spark_python_task:
+            python_file: ../src/ml/features.py
+            parameters: &ml_args
+              - --catalog
+              - ${var.catalog}
+              - --history-end
+              - ${var.history_end}
+              - --seed
+              - ${var.seed}
+        - task_key: train
+          environment_key: ml
+          depends_on:
+            - task_key: features
+          spark_python_task:
+            python_file: ../src/ml/train.py
+            parameters: *ml_args
+        - task_key: score
+          environment_key: ml
+          depends_on:
+            - task_key: train
+          spark_python_task:
+            python_file: ../src/ml/score.py
+            parameters: *ml_args
+        - task_key: checks
+          environment_key: ml
+          depends_on:
+            - task_key: score
+          spark_python_task:
+            python_file: ../src/ml/checks.py
+            parameters: *ml_args
+        - task_key: pipeline
+          depends_on:
+            - task_key: checks
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.predictive_grid.id}
+
+    ml_score:
+      name: predictive-grid ml_score
+      # STANDARD: rescoring after field events or a promotion has no deadline.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: ml
+          spec:
+            environment_version: "4"
+            dependencies: *ml_dependencies
+      tasks:
+        - task_key: features
+          environment_key: ml
+          spark_python_task:
+            python_file: ../src/ml/features.py
+            parameters: *ml_args
+        - task_key: score
+          environment_key: ml
+          depends_on:
+            - task_key: features
+          spark_python_task:
+            python_file: ../src/ml/score.py
+            parameters: *ml_args
+        - task_key: checks
+          environment_key: ml
+          depends_on:
+            - task_key: score
+          spark_python_task:
+            python_file: ../src/ml/checks.py
+            parameters: *ml_args
+        - task_key: pipeline
+          depends_on:
+            - task_key: checks
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.predictive_grid.id}

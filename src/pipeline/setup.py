@@ -73,6 +73,20 @@ def statements(catalog: str) -> list[str]:
           WHEN event_type IN ('inspection', 'repair') AND failure_mode IS NOT NULL THEN 'failure mode on a non-failure event'
         END
         """,
+        # Scoring overwrites this; it exists from the start so the pipeline can join it before the first model.
+        f"""
+        CREATE TABLE IF NOT EXISTS {c}.ml.predictions (
+          transformer_id STRING,
+          score_date DATE,
+          scored_at TIMESTAMP,
+          model_version STRING,
+          p_fail_12m DOUBLE,
+          risk_rank BIGINT,
+          risk_percentile DOUBLE,
+          risk_band STRING,
+          drivers ARRAY<STRING>
+        ) COMMENT 'Latest Champion Risk per in-service Transformer'
+        """,
         # Append-only, one row per saved version of an app event (see docs/adr/0006).
         # The phase 5 write-back job fills it; the pipeline streams from it now.
         f"""
