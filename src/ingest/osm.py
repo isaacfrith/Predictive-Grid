@@ -1,6 +1,7 @@
 """OpenStreetMap poles, transformers, power lines and coastline (ODbL)."""
 
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -81,8 +82,15 @@ def parse(content: bytes) -> dict[str, pd.DataFrame]:
 
 def main() -> None:
     args = parse_args()
-    query = build_query(args.bbox)
-    content = fetch_raw(args, SNAPSHOT_PATH, lambda: download(query))
+    saved = f"{args.raw_dir}/{SNAPSHOT_PATH}"
+    # The snapshot stays pinned once saved, so live OSM edits can't change the fleet for a given seed.
+    if os.path.exists(saved):
+        print(f"Using pinned snapshot {saved}")
+        with open(saved, "rb") as snapshot:
+            content = snapshot.read()
+    else:
+        query = build_query(args.bbox)
+        content = fetch_raw(args, SNAPSHOT_PATH, lambda: download(query))
     for table, frame in parse(content).items():
         save_table(frame, f"{args.catalog}.ref.{table}", "openstreetmap", MIRRORS[0])
 

@@ -208,6 +208,35 @@ From the clean rebuild on 2026-11-07, which passed from empty tables and an empt
 
 The spec's "CC BY" for Ausgrid couldn't be confirmed. That needs revisiting before any use beyond this personal project.
 
+## Phase 2 results
+
+From the `synth_generate` run on 2026-11-07 at the full 10,000 units, seed 42 and `history_end` 2026-10-31. All checks passed. The job takes about 10 minutes, the longest steps being fleet (4.2) and load (2.1), and seven runs in one evening didn't hit the compute quota.
+
+| Table | Rows | Note |
+|---|---|---|
+| `bronze.network_owner` | 3 | |
+| `bronze.feeder` | 100 | 1,471 units rural and 8,529 urban |
+| `bronze.pole` | 33,623 | 2,092 `replace` and 5,332 `monitor` |
+| `bronze.line_span` | 33,358 | Longest 299 m; 2,085 `replace` and 5,371 `monitor` |
+| `bronze.transformer_asset` | 10,606 | 9,999 in service, 606 decommissioned, 1 failed awaiting replacement |
+| `bronze.customer_meter` | 565,473 | |
+| `bronze.transformer_load_daily` | 19,106,109 | Per transformer, split from the per-pole table at each replacement |
+| `bronze.meter_reading_30min_sample` | 19,528,896 | 2 feeders, the last 50 days |
+| `bronze.work_event_history` | 14,386 | Including the planted mess |
+| `bronze.held_back_work_event` | 25 | |
+| `bronze.storm_day` | 24,820 | 16 storm days per cell per year |
+| `truth.unit_lifecycle` | 10,606 | |
+| `truth.transformer_hazard` | 627,358 | Monthly, per transformer |
+
+- **Owners:** Shares are set explicitly at 45% `baycoast`, 25% `peninsula` and 30% `bellarine`, which replaces the uneven pole coverage noted in phase 1.
+- **OSM pinning:** Once a snapshot is saved in the raw volume, ingestion reuses it, so live OSM edits no longer change the fleet for a given seed. Deleting the snapshot fetches a new one.
+- **Failure rates:** 364 failures, 0.68% a year, inside the 0.6–1.0% band. All replacements are 1.18% a year, under the 1.5% cap.
+- **Bad Batch:** 1,000 units, with 44 failures against 7 among the 1,291 other units installed 2005–2013, an 8.1× lift on a planted ×4. Whether the model finds it is tested in phases 3 and 4.
+- **Ageing:** Failed units' ageing driver averages 1.32× the fleet's.
+- **Load:** Median daily peak at 0.60 of nameplate, with 2.0% of transformer-days over nameplate. The top 1% of peaks is only slightly higher in summer than in winter (1.104 against 1.092). It passes the check, but the summer signal is weak.
+- **Planted mess:** 154 duplicates, 279 upper-case event types, 18 `inspecton` typos, 627 inspections without a rating and 426 late entries, for silver to clean in phase 3.
+- **Held-back records:** The 25 most recent Bad Batch failures are absent from the history and their transformers show as in service until the demo replays them.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |

@@ -78,3 +78,68 @@ resources:
           spark_python_task:
             python_file: ../src/ingest/checks.py
             parameters: *ingest_args
+
+    synth_generate:
+      name: predictive-grid synth_generate
+      # STANDARD: manual batch generation with no deadline.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: synth
+          spec:
+            environment_version: "4"
+            dependencies:
+              - pyarrow==26.0.1
+              - scipy==1.18.1
+              - shapely==2.2.0
+      tasks:
+        - task_key: fleet
+          environment_key: synth
+          spark_python_task:
+            python_file: ../src/synth/fleet.py
+            parameters: &synth_args
+              - --catalog
+              - ${var.catalog}
+              - --fleet-size
+              - ${var.fleet_size}
+              - --history-end
+              - ${var.history_end}
+              - --seed
+              - ${var.seed}
+        - task_key: meters
+          environment_key: synth
+          depends_on:
+            - task_key: fleet
+          spark_python_task:
+            python_file: ../src/synth/meters.py
+            parameters: *synth_args
+        - task_key: load
+          environment_key: synth
+          depends_on:
+            - task_key: meters
+          spark_python_task:
+            python_file: ../src/synth/load.py
+            parameters: *synth_args
+        - task_key: failures
+          environment_key: synth
+          depends_on:
+            - task_key: load
+          spark_python_task:
+            python_file: ../src/synth/failures.py
+            parameters: *synth_args
+        - task_key: history
+          environment_key: synth
+          depends_on:
+            - task_key: failures
+          spark_python_task:
+            python_file: ../src/synth/history.py
+            parameters: *synth_args
+        - task_key: checks
+          environment_key: synth
+          depends_on:
+            - task_key: history
+          spark_python_task:
+            python_file: ../src/synth/checks.py
+            parameters: *synth_args
