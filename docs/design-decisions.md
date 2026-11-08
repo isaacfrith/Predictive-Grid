@@ -237,6 +237,43 @@ From the `synth_generate` run on 2026-11-07 at the full 10,000 units, seed 42 an
 - **Planted mess:** 154 duplicates, 279 upper-case event types, 18 `inspecton` typos, 627 inspections without a rating and 426 late entries, for silver to clean in phase 3.
 - **Held-back records:** The 25 most recent Bad Batch failures are absent from the history and their transformers show as in service until the demo replays them.
 
+## Phase 3 results
+
+From the `refresh` run on 2026-11-08. The spec wasn't available for this phase, so the table layout below was designed from this record, the glossary and the ADRs, and needs review. All checks passed. A run takes about 13 minutes: setup 2.5, pipeline 8.2 and checks 2.8.
+
+**Layout**
+
+| Layer | Tables | Notes |
+|---|---|---|
+| `ref` | `demo_persona`, `owner_visible`, `mask_crew`, `work_event_problem` | Created by the job's setup task, since a pipeline can't define the functions its own filters use |
+| `bronze` | `app_work_event` | Created empty by setup so the pipeline can stream from it. Phase 5's write-back job appends to it, one row per saved version, with `pole_id`, `updated_at`, `new_manufacturer` and `source` (`form`, `voice` or `replay`) |
+| `silver` | `work_event`, `work_event_quarantine`, `transformer`, `weather_daily`, `feeder`, `pole`, `line_span`, `customer_meter`, `storm_day`, `network_owner`, and a `transformer_load_daily` view | One pipeline, `predictive-grid`, in SQL |
+| `serving` | `transformer`, `work_event`, `pole`, `line_span`, `feeder_summary`, `network_owner` | Unfiltered and admin-only (ADR 0002) |
+| `gold` | The same six as `serving` | Row filter `ref.owner_visible(network_owner)` on each, and `crew_id` masked on `work_event` |
+
+**Rules**
+
+- **Validation:** `ref.work_event_problem` holds one set of rules for history and app events: a known event type and failure mode, ratings from 1 to 5, a failure mode on every Fault and only on Faults and Replacements, a new transformer on every Replacement, and entry no earlier than the event. Event types and failure modes are lower-cased first. Invalid events go to `work_event_quarantine` with the reason.
+- **Latest version:** `silver.work_event` keeps the latest version of each event with `AUTO CDC`, keyed on `event_id` and ordered by `updated_at`, with one flow from history and one from the app. History uses `entered_at` as `updated_at`, which also removes the planted duplicates.
+- **Transformer state:** `silver.transformer` combines the asset register with Transformers that app Replacements open. A new unit takes its Pole's location, kVA and phases, the event date as its install date and the form's manufacturer or `Unknown` (Q37). Its oil type is `unknown`, and it is assumed to have a surge arrestor, as the generator assumes for every replacement unit. A Failure is the first Fault or Replacement with a failure mode after the last Repair, so a later Repair withdraws it (Q19, Q36). Status is `decommissioned` after a Replacement, otherwise `failed_awaiting_replacement` after a Failure, otherwise `in_service`.
+- **Load:** `silver.transformer_load_daily` is a view rather than a copy, since its 19M rows need no cleaning.
+- **Feeder summary:** Counts per Feeder of Transformers by status, Failures in the last 12 months, in-service units rated 4 or 5, mean in-service age, and Poles and Spans by Replace Status. There's no average Risk (see the spec fixes).
+- **Transformer Replace Status:** Left to phase 4, since it depends on the Risk Band.
+
+**Results**
+
+| Check | Result |
+|---|---|
+| Bronze events against silver plus quarantine | 14,232 against 14,214 + 18 |
+| Quarantined | The 18 planted `inspecton` typos, and nothing else |
+| Derived status against the generator's | All 10,606 match: 9,999 in service, 606 decommissioned, 1 failed awaiting replacement |
+| Weather days with min above max | 0, from 19 in bronze |
+| Gold against serving, persona `all` | Every table matches, with no crews masked |
+| Gold with persona `peninsula` | 2,695 Transformers, 3,462 Poles and 4,400 Work Events, all `peninsula`, with every crew masked. The persona was then reset to `all` |
+
+- **Re-running the generator:** `synth_generate` overwrites `bronze.work_event_history`, which the pipeline reads as a stream. After a new generation, the pipeline needs a full refresh. That's safe, because the append-only `bronze.app_work_event` still holds every app event.
+- **Setup fix:** This workspace rejects a CHECK constraint inside `CREATE TABLE`, so the persona's allowed values are added with `ALTER TABLE`.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |

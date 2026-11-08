@@ -1,0 +1,17 @@
+resources:
+  pipelines:
+    predictive_grid:
+      name: predictive-grid
+      catalog: ${var.catalog}
+      schema: silver
+      serverless: true
+      continuous: false
+      channel: CURRENT
+      root_path: ../src/pipeline
+      libraries:
+        - glob:
+            include: ../src/pipeline/transformations/**
+      configuration:
+        catalog: ${var.catalog}
+      tags:
+        aidevkit_project: ai-dev-kit

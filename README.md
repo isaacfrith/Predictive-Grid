@@ -15,7 +15,7 @@ The deploy creates the catalog through SQL first, because Default Storage catalo
 ## Test
 
 ```bash
-uv run --no-project --python 3.12 --with pytest --with pandas --with openpyxl --with pyshp --with shapely --with requests --with fsspec --with xarray --with h5netcdf --with h5py pytest tests
+uv run --no-project --python 3.12 --with pytest --with pandas --with openpyxl --with pyshp --with shapely --with requests --with fsspec --with xarray --with h5netcdf --with h5py --with scipy --with pyarrow pytest tests
 ```
 
 ## Docs

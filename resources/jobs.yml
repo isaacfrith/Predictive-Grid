@@ -143,3 +143,37 @@ resources:
           spark_python_task:
             python_file: ../src/synth/checks.py
             parameters: *synth_args
+
+    refresh:
+      name: predictive-grid refresh
+      # STANDARD: the runbook triggers it and nobody waits on a deadline.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+      tasks:
+        - task_key: setup
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/pipeline/setup.py
+            parameters: &catalog_args
+              - --catalog
+              - ${var.catalog}
+        - task_key: pipeline
+          depends_on:
+            - task_key: setup
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.predictive_grid.id}
+        - task_key: checks
+          environment_key: default
+          depends_on:
+            - task_key: pipeline
+          spark_python_task:
+            python_file: ../src/pipeline/checks.py
+            parameters: *catalog_args
