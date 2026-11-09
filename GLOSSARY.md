@@ -104,6 +104,10 @@ _Avoid_: Cause, reason
 The model version currently producing the Risk scores.
 _Avoid_: Production model, best model
 
+**Challenger**:
+A newer model version waiting to be compared with the Champion on the same validation window and promoted in its place.
+_Avoid_: Candidate, new model, staging model
+
 ### Synthetic world
 
 **Ground Truth**:
