@@ -240,7 +240,7 @@ def simulate(
                 severity = np.log(max(cumulative_path[month], 1e-6)) + rng.normal(0, RATING_NOISE)
                 rating = 1 + int(np.searchsorted(rating_cuts, severity + (PRE_FAILURE_SHIFT if soon else 0)))
                 unit_inspections.append((position, unit_number, inspection_date, rating))
-                # A poor rating sometimes triggers a planned replacement, which ends this unit's life early.
+                # A poor rating sometimes triggers a planned replacement, which ends this Transformer's life early.
                 if rating >= 4 and rng.random() < PROACTIVE_REPLACEMENT_SHARE:
                     planned = inspection_date + pd.Timedelta(days=int(rng.integers(30, 90)))
                     if planned <= end_timestamp:

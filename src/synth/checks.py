@@ -46,14 +46,14 @@ def main() -> None:
     )
 
     print(
-        "Urban and rural units:",
+        "Urban and rural Transformers:",
         spark.sql(
             f"SELECT f.urban_rural, count(*) n FROM {c}.truth.fleet_position p "
             f"JOIN {c}.bronze.feeder f USING (feeder_id) GROUP BY 1 ORDER BY 1"
         ).collect(),
     )
     print(
-        "In-service units by owner:",
+        "In-service Transformers by owner:",
         spark.sql(
             f"SELECT network_owner, count(*) n FROM {c}.bronze.transformer_asset "
             "WHERE status = 'in_service' GROUP BY 1 ORDER BY 1"
@@ -99,7 +99,7 @@ def main() -> None:
         WHERE month = (SELECT max(month) FROM {c}.truth.transformer_hazard)
         """
     )
-    print(f"Share of units above the reverse-flow threshold: {float(reverse_share):.3f}")
+    print(f"Share of Transformers above the reverse-flow threshold: {float(reverse_share):.3f}")
     print(
         "Failure modes:",
         spark.sql(f"SELECT failure_mode, count(*) n FROM {c}.truth.unit_lifecycle WHERE failure_mode IS NOT NULL GROUP BY 1 ORDER BY 2 DESC").collect(),
@@ -114,7 +114,7 @@ def main() -> None:
         FROM latest l JOIN {c}.truth.unit_lifecycle u USING (transformer_id)
         """
     )
-    require("Failed units' ageing driver against the fleet", round(float(skew), 3), skew >= MIN_AGEING_SKEW)
+    require("Failed Transformers' ageing driver against the fleet", round(float(skew), 3), skew >= MIN_AGEING_SKEW)
 
     batch = spark.sql(
         f"""
@@ -126,16 +126,16 @@ def main() -> None:
         GROUP BY u.in_batch
         """
     ).toPandas().set_index("in_batch")
-    print(f"Bad Batch against same-era units:\n{batch}")
+    print(f"Bad Batch against same-era Transformers:\n{batch}")
     batch_rate = batch.loc[True, "failures"] / batch.loc[True, "units"]
     peer_rate = batch.loc[False, "failures"] / batch.loc[False, "units"]
     require(
-        "Bad Batch failure lift against same-era units",
+        "Bad Batch failure lift against same-era Transformers",
         round(batch_rate / peer_rate, 2) if peer_rate else "no peer failures",
         peer_rate == 0 or batch_rate / peer_rate >= MIN_BATCH_LIFT,
     )
     batch_units = batch.loc[True, "units"]
-    require("Bad Batch units", f"{batch_units:,}", abs(batch_units - args.fleet_size * 0.10) <= args.fleet_size * 0.01)
+    require("Bad Batch Transformers", f"{batch_units:,}", abs(batch_units - args.fleet_size * 0.10) <= args.fleet_size * 0.01)
 
     held = scalar(f"SELECT count(*) FROM {c}.bronze.held_back_work_event")
     expected_held = round(args.fleet_size * HELD_BACK_SHARE)

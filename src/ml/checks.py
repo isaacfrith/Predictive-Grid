@@ -10,7 +10,7 @@ from ml_common import BAND_CUTS, BATCH_MANUFACTURER, BATCH_YEARS, PEER_YEARS, pa
 
 MIN_AUC = 0.65
 BAND_TOLERANCE = 0.01
-MIN_COHORT_UNITS = 50
+MIN_COHORT_TRANSFORMERS = 50
 BATCH_COHORT_TOP = 3
 MIN_BATCH_LIFT = 2.5
 BATCH_DRIVER, BATCH_DRIVER_TOP = "install_year", 3
@@ -63,7 +63,13 @@ def main() -> None:
         WHERE e.model_version IN (SELECT DISTINCT model_version FROM {c}.ml.predictions)
         """
     ) > 0
-    check = require if replayed else (lambda description, value, ok: print(f"{description}: {value} (recorded only)"))
+
+    def require_after_replay(description: str, value, ok: bool) -> None:
+        if replayed:
+            require(description, value, ok)
+        else:
+            print(f"{description}: {value} (recorded only)")
+
     print(f"Champion trained after the replay: {replayed}")
 
     batch = f"t.manufacturer = '{BATCH_MANUFACTURER}' AND year(t.install_date) BETWEEN {BATCH_YEARS[0]} AND {BATCH_YEARS[1]}"
@@ -75,9 +81,9 @@ def main() -> None:
         WHERE year(t.install_date) BETWEEN {PEER_YEARS[0]} AND {PEER_YEARS[1]}
         """
     )
-    check(f"Bad Batch lift against same-era peers (min {MIN_BATCH_LIFT}x)", round(lift, 2), lift >= MIN_BATCH_LIFT)
+    require_after_replay(f"Bad Batch lift against same-era peers (min {MIN_BATCH_LIFT}x)", round(lift, 2), lift >= MIN_BATCH_LIFT)
 
-    # Among units under 25, a Bad Batch year is one of the highest-lift cohorts...
+    # Among Transformers under 25, a Bad Batch year is one of the highest-lift cohorts...
     cohorts = spark.sql(
         f"""
         WITH young AS (
@@ -85,24 +91,24 @@ def main() -> None:
           FROM {c}.ml.predictions p JOIN {c}.silver.transformer t USING (transformer_id)
           WHERE datediff(current_date(), t.install_date) / 365.25 < 25
         )
-        SELECT manufacturer, install_year, count(*) AS units,
+        SELECT manufacturer, install_year, count(*) AS transformers,
                avg(p_fail_12m) / (SELECT avg(p_fail_12m) FROM young) AS lift
-        FROM young GROUP BY 1, 2 HAVING count(*) >= {MIN_COHORT_UNITS}
+        FROM young GROUP BY 1, 2 HAVING count(*) >= {MIN_COHORT_TRANSFORMERS}
         ORDER BY lift DESC LIMIT {BATCH_COHORT_TOP}
         """
     ).toPandas()
-    print(f"Top cohorts by lift among units under 25:\n{cohorts}")
+    print(f"Top cohorts by lift among Transformers under 25:\n{cohorts}")
     is_batch = (cohorts["manufacturer"] == BATCH_MANUFACTURER) & cohorts["install_year"].between(*BATCH_YEARS)
-    check(f"Bad Batch cohorts in the top {BATCH_COHORT_TOP} under 25", int(is_batch.sum()), bool(is_batch.any()))
+    require_after_replay(f"Bad Batch cohorts in the top {BATCH_COHORT_TOP} under 25", int(is_batch.sum()), bool(is_batch.any()))
 
     # ...and install_year is among the top drivers within that group.
     drivers = spark.sql(
         f"SELECT feature, mean_abs_shap, rank FROM {c}.ml.driver_importance "
         "WHERE segment = 'under_25_years' ORDER BY rank LIMIT 6"
     ).toPandas()
-    print(f"Top drivers among units under 25:\n{drivers}")
+    print(f"Top drivers among Transformers under 25:\n{drivers}")
     rank = drivers.set_index("feature")["rank"].get(BATCH_DRIVER)
-    check(f"Rank of {BATCH_DRIVER} among drivers under 25", rank, rank is not None and rank <= BATCH_DRIVER_TOP)
+    require_after_replay(f"Rank of {BATCH_DRIVER} among drivers under 25", rank, rank is not None and rank <= BATCH_DRIVER_TOP)
 
     if failures:
         raise RuntimeError("Model checks failed:\n" + "\n".join(failures))

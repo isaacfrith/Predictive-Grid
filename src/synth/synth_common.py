@@ -16,7 +16,7 @@ BAD_BATCH_MANUFACTURER = "Voltaris"
 BAD_BATCH_YEARS = (2008, 2010)
 BAD_BATCH_SHARE = 0.10
 BAD_BATCH_HAZARD = 4.0
-HELD_BACK_SHARE = 0.0025  # About 25 records at 10,000 units
+HELD_BACK_SHARE = 0.0025  # About 25 records at 10,000 Transformers
 
 
 @dataclass(frozen=True)

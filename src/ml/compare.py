@@ -88,7 +88,7 @@ def main() -> None:
         spark.createDataFrame(frame).write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(args.table(name))
     with pd.option_context("display.width", 200, "display.max_columns", 20):
         print(comparison.drop(columns="compared_at").set_index("alias").T)
-    print(f"Bad Batch units moving up: {int((scores['rank_change'][batch] > 0).sum())} of {int(batch.sum())}")
+    print(f"Bad Batch Transformers moving up: {int((scores['rank_change'][batch] > 0).sum())} of {int(batch.sum())}")
     print(f"Mean rank change: {np.round(scores['rank_change'][batch].mean())} for the batch, "
           f"{np.round(scores['rank_change'][~batch].mean())} for the rest")
 

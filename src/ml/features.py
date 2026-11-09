@@ -164,7 +164,7 @@ def main() -> None:
     nearest_cells(spark, c)
     monthly_inputs(spark, c)
 
-    # Month-end snapshots of every unit in service on that day, as the generator's history allows.
+    # Month-end snapshots of every Transformer in service on that day, as the generator's history allows.
     spark.sql(
         f"""
         CREATE OR REPLACE TEMP VIEW monthly_snapshots AS

@@ -26,22 +26,25 @@ def main() -> None:
         count = scalar(sql)
         require(description, f"{count:,}", count == 0)
 
-    # Work events: every bronze event lands once, in silver or in quarantine.
+    # Work events: every bronze event lands in silver, quarantine or both. Silver keeps the latest valid
+    # version, so an invalid later edit is quarantined while its earlier valid version stays (ADR 0006).
     bronze_ids = scalar(
         f"SELECT count(DISTINCT event_id) FROM (SELECT event_id FROM {c}.bronze.work_event_history "
         f"UNION ALL SELECT event_id FROM {c}.bronze.app_work_event)"
     )
-    silver_ids = scalar(f"SELECT count(*) FROM {c}.silver.work_event")
-    quarantined_ids = scalar(f"SELECT count(DISTINCT event_id) FROM {c}.silver.work_event_quarantine")
-    require(
-        "Bronze events against silver plus quarantine",
-        f"{bronze_ids:,} against {silver_ids:,} + {quarantined_ids:,}",
-        bronze_ids == silver_ids + quarantined_ids,
+    landed_ids = scalar(
+        f"SELECT count(DISTINCT event_id) FROM (SELECT event_id FROM {c}.silver.work_event "
+        f"UNION ALL SELECT event_id FROM {c}.silver.work_event_quarantine)"
     )
+    require("Bronze events landed in silver or quarantine", f"{landed_ids:,} of {bronze_ids:,}", landed_ids == bronze_ids)
     require_zero("Duplicate event IDs in silver", f"SELECT count(*) - count(DISTINCT event_id) FROM {c}.silver.work_event")
-    require_zero(
-        "Events in both silver and quarantine",
-        f"SELECT count(*) FROM {c}.silver.work_event JOIN (SELECT DISTINCT event_id FROM {c}.silver.work_event_quarantine) USING (event_id)",
+    quarantined_ids = scalar(f"SELECT count(DISTINCT event_id) FROM {c}.silver.work_event_quarantine")
+    print(
+        "Events with a valid version in silver and an invalid one in quarantine:",
+        scalar(
+            f"SELECT count(*) FROM {c}.silver.work_event "
+            f"JOIN (SELECT DISTINCT event_id FROM {c}.silver.work_event_quarantine) USING (event_id)"
+        ),
     )
     print(
         "Quarantine reasons:",

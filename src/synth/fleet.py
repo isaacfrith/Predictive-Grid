@@ -163,7 +163,7 @@ def build_positions(poles: pd.DataFrame, feeders: pd.DataFrame, fleet_size: int,
     manufacturers = rng.choice(OTHER_MANUFACTURERS[0], count, p=OTHER_MANUFACTURERS[1]).astype(object)
     manufacturers[rng.random(count) < VOLTARIS_MARKET_SHARE] = BAD_BATCH_MANUFACTURER
 
-    # Other Voltaris units keep out of the batch years, so the batch is exactly the planted cohort.
+    # Other Voltaris Transformers keep out of the batch years, so the batch is exactly the planted cohort.
     first, last = BAD_BATCH_YEARS
     clash = (manufacturers == BAD_BATCH_MANUFACTURER) & (years >= first) & (years <= last)
     years[clash] = rng.choice(np.setdiff1d(np.arange(1975, 2026), np.arange(first, last + 1)), clash.sum())

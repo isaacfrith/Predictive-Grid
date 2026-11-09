@@ -30,7 +30,7 @@ def top_drivers(contributions: np.ndarray, count: int = DRIVERS) -> list[list[st
 
 def importance(contributions: np.ndarray, mask: np.ndarray, segment: str) -> pd.DataFrame:
     mean_abs = np.abs(contributions[mask]).mean(axis=0) if mask.any() else np.zeros(contributions.shape[1])
-    frame = pd.DataFrame({"segment": segment, "feature": feature_names(), "mean_abs_shap": mean_abs, "units": int(mask.sum())})
+    frame = pd.DataFrame({"segment": segment, "feature": feature_names(), "mean_abs_shap": mean_abs, "transformers": int(mask.sum())})
     frame["rank"] = frame["mean_abs_shap"].rank(ascending=False, method="first").astype(int)
     return frame
 

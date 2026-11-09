@@ -29,7 +29,7 @@ def test_survival_bounds_censor_everything_after_the_label_end():
     # Failed before the end: exact. Failed after it: censored at the end, so the outcome can't leak.
     assert lower[0] == upper[0] == pytest.approx(years("2025-06-30"))
     assert lower[1] == pytest.approx(years("2025-10-31")) and np.isinf(upper[1])
-    # A planned replacement censors at its date; a unit still running censors at the end.
+    # A planned replacement censors at its date; a Transformer still running censors at the end.
     assert lower[2] == pytest.approx(years("2025-03-31")) and np.isinf(upper[2])
     assert lower[3] == pytest.approx(years("2025-10-31")) and np.isinf(upper[3])
 

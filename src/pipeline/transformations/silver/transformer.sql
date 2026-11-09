@@ -1,8 +1,8 @@
 -- Every Transformer, current or past, with its state worked out from its Work Events.
 --
 -- A Replacement logged in the app opens a new Transformer on the same Pole with the same kVA and phases (Q37).
--- A Fault or a Replacement with a failure mode is a Failure, withdrawn if a later Repair returns the unit
--- to service (Q19, Q36). A Failure with no Replacement leaves the unit Failed Awaiting Replacement.
+-- A Fault or a Replacement with a failure mode is a Failure, withdrawn if a later Repair returns the Transformer
+-- to service (Q19, Q36). A Failure with no Replacement leaves the Transformer Failed Awaiting Replacement.
 CREATE OR REFRESH MATERIALIZED VIEW transformer (
   CONSTRAINT one_row_per_transformer EXPECT (transformer_id IS NOT NULL) ON VIOLATION FAIL UPDATE,
   CONSTRAINT located EXPECT (pole_id IS NOT NULL AND network_owner IS NOT NULL) ON VIOLATION FAIL UPDATE
@@ -16,7 +16,7 @@ WITH register AS (
     has_surge_arrestor, coastal_distance_km, bushfire_zone, 'register' AS origin
   FROM bronze.transformer_asset
 ),
--- Attributes that belong to the Pole position, so they carry over to a new unit.
+-- Attributes that belong to the Pole position, so they carry over to a new Transformer.
 position AS (
   SELECT
     pole_id, any_value(network_owner) AS network_owner, any_value(feeder_id) AS feeder_id, any_value(lat) AS lat,
@@ -33,7 +33,9 @@ app_installed AS (
     to_date(e.event_ts) AS install_date, 'unknown' AS oil_type, true AS has_surge_arrestor,
     p.coastal_distance_km, p.bushfire_zone, 'app' AS origin
   FROM work_event e
-  JOIN position p USING (pole_id)
+  -- The old Transformer's Pole from the register; the event's Pole only for one the app itself installed.
+  LEFT JOIN register replaced ON replaced.transformer_id = e.transformer_id
+  JOIN position p ON p.pole_id = coalesce(replaced.pole_id, e.pole_id)
   LEFT ANTI JOIN register r ON r.transformer_id = e.replaced_with_transformer_id
   WHERE e.event_type = 'replacement' AND e.source != 'history'
 ),

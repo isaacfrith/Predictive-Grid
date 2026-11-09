@@ -1,9 +1,9 @@
 """Train the XGBoost survival model, compare it with a Cox baseline, and register it.
 
 The backtest model sees labels censored at the split date and is scored on the year after it.
-The production model is fitted on the whole history with the same settings and is the one
-registered. Training uses quarterly snapshots of every unit plus every monthly snapshot of units
-that failed (Q18), weighted so each unit-quarter counts the same.
+The full-history model is fitted on the whole history with the same settings and is the one
+registered. Training uses quarterly snapshots of every Transformer plus every monthly snapshot of
+Transformers that failed (Q18), weighted so each Transformer-quarter counts the same.
 """
 
 import datetime as dt
@@ -53,13 +53,13 @@ TOP_SHARE = 0.10
 
 
 def training_rows(features: pd.DataFrame, label_end: dt.date) -> pd.DataFrame:
-    """Snapshots before label_end: quarter-ends for every unit, every month-end for units that failed."""
+    """Snapshots before label_end: quarter-ends for every Transformer, every month-end for those that failed."""
     rows = features[pd.to_datetime(features["snapshot_date"]) < pd.Timestamp(label_end)]
     failed = (rows["failure_date"].notna() & (pd.to_datetime(rows["failure_date"]) <= pd.Timestamp(label_end))).to_numpy()
     quarter_end = pd.to_datetime(rows["snapshot_date"]).dt.month.isin([3, 6, 9, 12]).to_numpy()
     keep = quarter_end | failed
     rows = rows[keep].copy()
-    # Failed units contribute three monthly rows per quarter, so each carries a third of the weight.
+    # Failed Transformers contribute three monthly rows per quarter, so each carries a third of the weight.
     rows["weight"] = np.where(failed[keep], 1 / 3, 1.0)
     rows["lower"], rows["upper"] = survival_bounds(
         rows["snapshot_date"], rows["failure_date"], rows["decommission_date"], label_end
@@ -143,8 +143,8 @@ def main() -> None:
     cox = fit_cox(backtest_rows, args.seed)
     metrics |= {f"cox_val_{key}": value for key, value in evaluate(cox(validation), outcome).items()}
 
-    production_rows = training_rows(features, args.history_end)
-    model = fit(production_rows, args.seed)
+    full_history_rows = training_rows(features, args.history_end)
+    model = fit(full_history_rows, args.seed)
 
     with mlflow.start_run(run_name=f"train {dt.datetime.now():%Y-%m-%d %H:%M}") as run:
         mlflow.log_params(PARAMS | {"rounds": ROUNDS, "split_date": str(args.split_date), "history_end": str(args.history_end)})
@@ -152,7 +152,7 @@ def main() -> None:
             metrics
             | {
                 "backtest_rows": len(backtest_rows),
-                "production_rows": len(production_rows),
+                "full_history_rows": len(full_history_rows),
                 "validation_units": len(validation),
                 "replayed_records": replayed,
             }

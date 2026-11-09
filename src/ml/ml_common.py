@@ -14,6 +14,7 @@ CHAMPION, CHALLENGER = "champion", "challenger"
 # Tag on each registered version naming its backtest model, so versions can be compared on one window.
 BACKTEST_TAG = "backtest_model_uri"
 # The Bad Batch by its public description only (Voltaris, installed 2008 to 2010), and its same-era peers.
+# The generator defines it too; this copy is deliberate, since the model side must never read the ground truth schema.
 BATCH_MANUFACTURER, BATCH_YEARS = "Voltaris", (2008, 2010)
 PEER_YEARS = (2005, 2013)
 HORIZON_YEARS = 1.0
@@ -22,7 +23,7 @@ VALIDATION_MONTHS = 12
 BAND_CUTS = ((0.98, "critical"), (0.90, "high"), (0.70, "medium"))
 MANUFACTURERS = ("Voltaris", "Northbank Electric", "Tarrant Power", "Corvane", "Halden & Reed", "Unknown")
 OIL_TYPES = ("mineral", "natural_ester", "unknown")
-# The trailing weather and storm windows stay in the feature tables but not in the model: every unit in a
+# The trailing weather and storm windows stay in the feature tables but not in the model: every Transformer in a
 # month sees nearly the same values, so the trees used them as a calendar and over-predicted the backtest
 # year five-fold (Phase 4 results).
 NUMERIC_FEATURES = (

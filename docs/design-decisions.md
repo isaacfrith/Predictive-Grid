@@ -379,6 +379,30 @@ From runs on 2026-11-09, which rehearsed the retrain story end to end: replay, r
 - **Honest caveat:** The Challenger is no more accurate overall on the window. It's better on the Bad Batch and slightly worse on top 10% capture. The story is that field records moved the model, not that it improved overall.
 - **State left behind:** The workspace is now after the replay, with version 5 as Champion. Before a live demo, the replay has to be undone: remove the replayed rows from Lakebase and bronze, run a full pipeline refresh, and make version 4 Champion again. That reset belongs in the Phase 8 runbook.
 
+## Review of Phases 0–5
+
+A two-axis review (standards and spec) of everything built through Phase 5, on 2026-11-09.
+
+**Fixed**
+
+- **Stale version in silver:** an invalid later edit is quarantined while silver keeps the earlier valid version. That's the intended behaviour (ADR 0006), but the checks treated an event in both tables as an error. They now require every bronze event to land in silver or quarantine, and report the overlap.
+- **New Transformer's Pole:** a Replacement's new Transformer now takes the replaced Transformer's Pole from the register (Q37), and uses the event's Pole only when the replaced Transformer was itself installed through the app.
+- **Vocabulary:** "unit" and "production model" in model, pipeline and generator code and messages now use the glossary's terms (Transformer, full-history model). The MLflow metric `production_rows` became `full_history_rows`, and `ml.driver_importance.units` became `transformers`.
+- **Clearer names:** the replay-gated check is `require_after_replay`, and the deliberate second copy of the Bad Batch definition on the model side now says why it exists.
+
+**Left as they are, on purpose**
+
+- **Shared helpers across `src/` folders:** the check helpers, argument parsers and table writers repeat across `ingest`, `synth`, `pipeline`, `ml` and `lakebase`. Each folder is a self-contained set of job entry points, so sharing code across them means packaging `src` as a wheel. That's worth doing if a sixth folder repeats them, not before.
+- **The generator's `units` frame and `truth.unit_lifecycle`:** a "unit" there is one Transformer's life at a Pole before it has an ID, an internal synthetic concept. Renaming it needs a regeneration and changes no behaviour. Crew notes keep "unit" and "changeout", since they read as real field text.
+- **`aidevkit_project` tags:** they come from the serverless guidance for resource tracking. Q10 rejected installing the AI Dev Kit, not tagging.
+- **Early items:** the `photos` volume and the endpoint variables were scaffolded in Phase 0 for Phase 6.
+- **One-row persona:** `ref.demo_persona` checks its values but not its row count. Only setup and the runbook write it.
+
+**Carried into later phases**
+
+- **Q26, one run for concurrent saves:** the queued job gives each save its own run, and a run that finds nothing appends nothing. Phase 6's app will skip starting a run when one is already queued, since that run hasn't read Postgres yet and will pick up the save. A run already in progress may have read too early, so a save during it still queues one more. That gives the "one run" the decision describes.
+- **Feeder average Risk:** the spec fix moved it out of the pipeline because scores didn't exist on the first run. They now exist from setup, so Phase 7 can compute it for the dashboards.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |
@@ -387,5 +411,5 @@ From runs on 2026-11-09, which rehearsed the retrain story end to end: replay, r
 | Compute quota handles 10,000 units | Phase 2 | Go back to the user before cutting further |
 | Bad batch and retrain shift are visible enough | Phases 2–5: proven, with the Q4 check after the replay | |
 | `llama-4-maverick` handles extraction and photo tags | Phase 6 | Go back to the user about photo tagging |
-| Voice works reliably on the iPhone | Phase 6 | Typed notes, with voice optional |
+| Voice works reliably on the iPhone | Phase 6: transcript accurate on the device test, 2026-11-09 | Typed notes, with voice optional |
 | Open sharing is allowed | Phase 7 | Keep the SQL and mark the check unmet |
