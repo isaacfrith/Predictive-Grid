@@ -2,6 +2,7 @@
 
 import argparse
 import datetime as dt
+import json
 from dataclasses import dataclass
 
 import numpy as np
@@ -10,6 +11,11 @@ from scipy.stats import norm
 
 MODEL_NAME = "transformer_failure"
 CHAMPION, CHALLENGER = "champion", "challenger"
+# Tag on each registered version naming its backtest model, so versions can be compared on one window.
+BACKTEST_TAG = "backtest_model_uri"
+# The Bad Batch by its public description only (Voltaris, installed 2008 to 2010), and its same-era peers.
+BATCH_MANUFACTURER, BATCH_YEARS = "Voltaris", (2008, 2010)
+PEER_YEARS = (2005, 2013)
 HORIZON_YEARS = 1.0
 VALIDATION_MONTHS = 12
 # Fleet percentile cut points for Risk Bands (Q29).
@@ -143,3 +149,21 @@ def risk_bands(p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     for cut, name in reversed(BAND_CUTS):
         band[percentile > cut] = name
     return rank, percentile, band
+
+
+def load_booster(model_uri: str):
+    import mlflow
+    import xgboost as xgb
+
+    model = mlflow.xgboost.load_model(model_uri)
+    return model.get_booster() if isinstance(model, xgb.XGBModel) else model
+
+
+def booster_p_fail(booster, features: pd.DataFrame) -> np.ndarray:
+    """Risk from a saved booster, using the AFT distribution and scale it was trained with."""
+    import xgboost as xgb
+
+    aft = json.loads(booster.save_config())["learner"]["objective"]["aft_loss_param"]
+    matrix = xgb.DMatrix(design_matrix(features), feature_names=feature_names())
+    margin = booster.predict(matrix, output_margin=True)
+    return p_fail(margin, aft["aft_loss_distribution"], float(aft["aft_loss_distribution_scale"]))

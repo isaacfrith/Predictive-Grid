@@ -4,3 +4,62 @@ resources:
       project_id: ${var.lakebase_project}
       display_name: Predictive Grid
       pg_version: 17
+
+  postgres_databases:
+    fieldapp:
+      database_id: fieldapp
+      parent: projects/${var.lakebase_project}/branches/production
+      postgres_database: fieldapp
+      role: projects/${var.lakebase_project}/branches/production/roles/${workspace.current_user.short_name}
+
+  # Snapshot copies of the unfiltered serving tables (ADR 0002) for the field app. Postgres gets them as
+  # read-only tables in schema `lakebase`; the app writes only to its own `app` schema.
+  postgres_synced_tables:
+    transformer:
+      synced_table_id: ${var.catalog}.lakebase.transformer
+      source_table_full_name: ${var.catalog}.serving.transformer
+      primary_key_columns: [transformer_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    pole:
+      synced_table_id: ${var.catalog}.lakebase.pole
+      source_table_full_name: ${var.catalog}.serving.pole
+      primary_key_columns: [pole_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    line_span:
+      synced_table_id: ${var.catalog}.lakebase.line_span
+      source_table_full_name: ${var.catalog}.serving.line_span
+      primary_key_columns: [span_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    work_event:
+      synced_table_id: ${var.catalog}.lakebase.work_event
+      source_table_full_name: ${var.catalog}.serving.work_event
+      primary_key_columns: [event_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    feeder_summary:
+      synced_table_id: ${var.catalog}.lakebase.feeder_summary
+      source_table_full_name: ${var.catalog}.serving.feeder_summary
+      primary_key_columns: [feeder_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    network_owner:
+      synced_table_id: ${var.catalog}.lakebase.network_owner
+      source_table_full_name: ${var.catalog}.serving.network_owner
+      primary_key_columns: [network_owner]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true

@@ -157,7 +157,23 @@ resources:
         - environment_key: default
           spec:
             environment_version: "4"
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: &lakebase_dependencies
+              # Plain psycopg on the image's libpq: psycopg[binary] aborts on import on serverless.
+              - psycopg==3.3.8
+              - databricks-sdk==0.162.0
       tasks:
+        - task_key: pg_setup
+          environment_key: lakebase
+          spark_python_task:
+            python_file: ../src/lakebase/pg_setup.py
+            parameters: &lakebase_args
+              - --catalog
+              - ${var.catalog}
+              - --project
+              - ${var.lakebase_project}
         - task_key: setup
           environment_key: default
           spark_python_task:
@@ -177,6 +193,13 @@ resources:
           spark_python_task:
             python_file: ../src/pipeline/checks.py
             parameters: *catalog_args
+        - task_key: sync
+          environment_key: lakebase
+          depends_on:
+            - task_key: checks
+          spark_python_task:
+            python_file: ../src/lakebase/sync.py
+            parameters: *lakebase_args
 
     ml_train:
       name: predictive-grid ml_train
@@ -197,6 +220,10 @@ resources:
               - scikit-learn==1.9.1
               - scipy==1.18.1
               - mlflow-skinny[databricks]==3.18.0
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: *lakebase_dependencies
       tasks:
         - task_key: features
           environment_key: ml
@@ -230,11 +257,25 @@ resources:
           spark_python_task:
             python_file: ../src/ml/checks.py
             parameters: *ml_args
-        - task_key: pipeline
+        - task_key: compare
+          environment_key: ml
           depends_on:
             - task_key: checks
+          spark_python_task:
+            python_file: ../src/ml/compare.py
+            parameters: *ml_args
+        - task_key: pipeline
+          depends_on:
+            - task_key: compare
           pipeline_task:
             pipeline_id: ${resources.pipelines.predictive_grid.id}
+        - task_key: sync
+          environment_key: lakebase
+          depends_on:
+            - task_key: pipeline
+          spark_python_task:
+            python_file: ../src/lakebase/sync.py
+            parameters: *lakebase_args
 
     ml_score:
       name: predictive-grid ml_score
@@ -250,6 +291,10 @@ resources:
           spec:
             environment_version: "4"
             dependencies: *ml_dependencies
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: *lakebase_dependencies
       tasks:
         - task_key: features
           environment_key: ml
@@ -275,3 +320,108 @@ resources:
             - task_key: checks
           pipeline_task:
             pipeline_id: ${resources.pipelines.predictive_grid.id}
+        - task_key: sync
+          environment_key: lakebase
+          depends_on:
+            - task_key: pipeline
+          spark_python_task:
+            python_file: ../src/lakebase/sync.py
+            parameters: *lakebase_args
+
+    ml_promote:
+      name: predictive-grid ml_promote
+      # STANDARD: the presenter switches to a retrain prepared beforehand, so nobody waits on this live.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: ml
+          spec:
+            environment_version: "4"
+            dependencies: *ml_dependencies
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: *lakebase_dependencies
+      tasks:
+        - task_key: promote
+          environment_key: ml
+          spark_python_task:
+            python_file: ../src/ml/promote.py
+            parameters: *ml_args
+        - task_key: score
+          environment_key: ml
+          depends_on:
+            - task_key: promote
+          spark_python_task:
+            python_file: ../src/ml/score.py
+            parameters: *ml_args
+        - task_key: checks
+          environment_key: ml
+          depends_on:
+            - task_key: score
+          spark_python_task:
+            python_file: ../src/ml/checks.py
+            parameters: *ml_args
+        - task_key: pipeline
+          depends_on:
+            - task_key: checks
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.predictive_grid.id}
+        - task_key: sync
+          environment_key: lakebase
+          depends_on:
+            - task_key: pipeline
+          spark_python_task:
+            python_file: ../src/lakebase/sync.py
+            parameters: *lakebase_args
+
+    lakebase_to_bronze:
+      name: predictive-grid lakebase_to_bronze
+      # PERFORMANCE_OPTIMIZED: the app starts it on every save, and a field event should reach bronze
+      # within 2 minutes. Queued saves each get a run; a run that finds nothing new appends nothing.
+      performance_target: PERFORMANCE_OPTIMIZED
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: *lakebase_dependencies
+      tasks:
+        - task_key: to_bronze
+          environment_key: lakebase
+          spark_python_task:
+            python_file: ../src/lakebase/to_bronze.py
+            parameters: *lakebase_args
+
+    replay_held_back:
+      name: predictive-grid replay_held_back
+      # STANDARD: run from the runbook before the retrain.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: lakebase
+          spec:
+            environment_version: "4"
+            dependencies: *lakebase_dependencies
+      tasks:
+        - task_key: replay
+          environment_key: lakebase
+          spark_python_task:
+            python_file: ../src/lakebase/replay.py
+            parameters: *lakebase_args
+        # Through the same queued job as app saves, so two copies never append at once.
+        - task_key: to_bronze
+          depends_on:
+            - task_key: replay
+          run_job_task:
+            job_id: ${resources.jobs.lakebase_to_bronze.id}

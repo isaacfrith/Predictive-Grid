@@ -24,6 +24,10 @@ resources:
       catalog_name: ${var.catalog}
       name: serving
       comment: Unfiltered, admin-only base for Lakebase sync and shares (see docs/adr/0002)
+    lakebase:
+      catalog_name: ${var.catalog}
+      name: lakebase
+      comment: Synced table entries for the serving copies in Lakebase, managed by their sync pipelines
     truth:
       catalog_name: ${var.catalog}
       name: truth

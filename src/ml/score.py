@@ -1,7 +1,5 @@
 """Score every in-service Transformer with the Champion and record why each one ranks where it does."""
 
-import json
-
 import mlflow
 import numpy as np
 import pandas as pd
@@ -9,7 +7,7 @@ import xgboost as xgb
 from mlflow.tracking import MlflowClient
 from pyspark.sql import SparkSession
 
-from ml_common import CHAMPION, design_matrix, feature_names, p_fail, parse_args, risk_bands
+from ml_common import CHAMPION, booster_p_fail, design_matrix, feature_names, load_booster, parse_args, risk_bands
 
 DRIVERS = 3
 YOUNG_YEARS = 25
@@ -42,16 +40,11 @@ def main() -> None:
     spark = SparkSession.builder.getOrCreate()
     mlflow.set_registry_uri("databricks-uc")
     version = MlflowClient(registry_uri="databricks-uc").get_model_version_by_alias(args.model_name, CHAMPION).version
-    booster = mlflow.xgboost.load_model(f"models:/{args.model_name}@{CHAMPION}")
-    if isinstance(booster, xgb.XGBModel):
-        booster = booster.get_booster()
-    aft = json.loads(booster.save_config())["learner"]["objective"]["aft_loss_param"]
-    distribution, scale = aft["aft_loss_distribution"], float(aft["aft_loss_distribution_scale"])
+    booster = load_booster(f"models:/{args.model_name}@{CHAMPION}")
 
     features = spark.table(args.table("ml.transformer_features_current")).toPandas()
     matrix = design_matrix(features)
-    margin = booster.predict(xgb.DMatrix(matrix, feature_names=feature_names()), output_margin=True)
-    p = p_fail(margin, distribution, scale)
+    p = booster_p_fail(booster, features)
     rank, percentile, band = risk_bands(p)
     contributions = risk_contributions(booster, matrix)
     drivers = top_drivers(contributions)

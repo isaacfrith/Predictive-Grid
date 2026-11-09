@@ -20,8 +20,10 @@ from pyspark.sql import SparkSession
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from ml_common import (
+    BACKTEST_TAG,
     CHALLENGER,
     CHAMPION,
+    booster_p_fail,
     design_matrix,
     failed_within,
     feature_names,
@@ -158,9 +160,11 @@ def main() -> None:
         info = mlflow.xgboost.log_model(
             model, name="model", registered_model_name=args.model_name, input_example=design_matrix(validation.head(5))
         )
+        backtest_info = mlflow.xgboost.log_model(backtest, name="backtest")
     version = str(info.registered_model_version)
 
     client = MlflowClient(registry_uri="databricks-uc")
+    client.set_model_version_tag(args.model_name, version, BACKTEST_TAG, backtest_info.model_uri)
     try:
         client.get_model_version_by_alias(args.model_name, CHAMPION)
         alias = CHALLENGER
@@ -196,7 +200,7 @@ def backfill_history(spark, args, backtest: xgb.Booster, features: pd.DataFrame,
     window = features[pd.to_datetime(features["snapshot_date"]) >= pd.Timestamp(args.split_date)]
     frames = []
     for snapshot, group in window.groupby("snapshot_date"):
-        p = predict(backtest, group)
+        p = booster_p_fail(backtest, group)
         rank, percentile, band = risk_bands(p)
         frames.append(
             pd.DataFrame(

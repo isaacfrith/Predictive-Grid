@@ -6,15 +6,13 @@ never from the ground truth schema.
 
 from pyspark.sql import SparkSession
 
-from ml_common import BAND_CUTS, parse_args
+from ml_common import BAND_CUTS, BATCH_MANUFACTURER, BATCH_YEARS, PEER_YEARS, parse_args
 
 MIN_AUC = 0.65
 BAND_TOLERANCE = 0.01
 MIN_COHORT_UNITS = 50
 BATCH_COHORT_TOP = 3
 MIN_BATCH_LIFT = 2.5
-BATCH_MANUFACTURER, BATCH_YEARS = "Voltaris", (2008, 2010)
-PEER_YEARS = (2005, 2013)
 BATCH_DRIVER, BATCH_DRIVER_TOP = "install_year", 3
 
 
@@ -56,11 +54,17 @@ def main() -> None:
     require("Backtest AUC", round(evaluation.loc["xgboost", "auc"], 3), evaluation.loc["xgboost", "auc"] >= MIN_AUC)
     print(f"XGBoost against Cox AUC: {evaluation.loc['xgboost', 'auc'] - evaluation.loc['cox', 'auc']:+.3f}")
 
-    # Q4 holds only once the held-back faults are replayed (ADR 0004). Before that the Bad Batch's recent
-    # failures are invisible, so the first model just records the lift for the retrain to beat.
-    replayed = scalar(f"SELECT count(*) FROM {c}.silver.work_event WHERE source = 'replay'") > 0
+    # Q4 holds only for a Champion trained after the held-back faults were replayed (ADR 0004). Before that
+    # the Bad Batch's recent failures are invisible, so the first model just records the lift for the
+    # retrain to beat.
+    replayed = scalar(
+        f"""
+        SELECT coalesce(max(e.replayed_records), 0) FROM {c}.ml.model_evaluation e
+        WHERE e.model_version IN (SELECT DISTINCT model_version FROM {c}.ml.predictions)
+        """
+    ) > 0
     check = require if replayed else (lambda description, value, ok: print(f"{description}: {value} (recorded only)"))
-    print(f"Replayed records present: {replayed}")
+    print(f"Champion trained after the replay: {replayed}")
 
     batch = f"t.manufacturer = '{BATCH_MANUFACTURER}' AND year(t.install_date) BETWEEN {BATCH_YEARS[0]} AND {BATCH_YEARS[1]}"
     lift = scalar(

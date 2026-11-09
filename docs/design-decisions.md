@@ -324,13 +324,68 @@ A probe on the earlier model, with the held-back faults added in memory, raised 
 - **Cox:** Cox still edges XGBoost on AUC, but XGBoost catches more Failures in its top 10%, which is what the replacement list uses. Neither result fails a check.
 - **Earlier attempts:** Versions 1 and 2 (normal distribution, then Weibull with the weather windows) stay in the registry, unaliased. Their rows were removed from `ml.predictions_history` and `ml.model_evaluation`.
 
+## Phase 5 results
+
+From runs on 2026-11-09, which rehearsed the retrain story end to end: replay, refresh, retrain, compare and promote. The layout was designed from this record and needs review. All checks passed, including the Q4 Bad Batch check, which now applies because the new Champion was trained after the replay.
+
+**Layout**
+
+| Where | Objects | Notes |
+|---|---|---|
+| Lakebase `fieldapp` database | Bundle resource `postgres_databases.fieldapp`, owned by the deploying user | On the `production` branch of project `predictive-grid` |
+| Postgres schema `lakebase` | Snapshot synced copies of the six `serving` tables | Bundle resources `postgres_synced_tables`, each with a UC entry in `predictive_grid.lakebase`. Read-only: writing to a synced table breaks its sync |
+| Postgres schema `app` | `work_event_version`, one row per saved version with an identity `version_id` and `UNIQUE (event_id, updated_at)`. View `work_event_latest` | Created by the `pg_setup` task in `refresh`. `source` is `form`, `voice` or `replay`. The app reads the view so a save shows at once, before the sync catches up |
+| `ml.model_comparison` | One row per alias | Both backtest models scored on the split-date snapshot against today's outcomes, plus each production model's Bad Batch lift and batch units in the top 10% today |
+| `ml.challenger_scores` | In-service Transformer | Risk and rank under the Champion and the Challenger, and the rank change, for the retrain screen |
+| `ml.model_promotion` | One row per promotion | New and previous Champion versions |
+
+**Jobs**
+
+| Job | Tasks | Notes |
+|---|---|---|
+| `refresh` | `pg_setup` and `setup`, then the pipeline, checks and `sync` | `sync` refreshes the six synced tables in turn: Free Edition runs one pipeline of a type at once |
+| `lakebase_to_bronze` | `to_bronze` | Watermark copy (ADR 0006). Re-reads an hour before the newest version in bronze and skips versions already there, so a late commit isn't missed and a re-run appends nothing. `PERFORMANCE_OPTIMIZED`, queued, one run at a time. The app starts it on each save (Phase 6) |
+| `replay_held_back` | `replay`, then `lakebase_to_bronze` | Writes the held-back faults into `app.work_event_version` as the app would, entered now, with `source = 'replay'`. Already-replayed faults are skipped. It calls the queued job rather than copying itself, so two copies never append at once |
+| `ml_train` | Adds `compare` after the checks, and `sync` at the end | Training now also logs the backtest model and tags the registered version with its URI |
+| `ml_score` | Adds `sync` at the end | |
+| `ml_promote` | `promote`, score, checks, pipeline, `sync` | Moves `champion` to the Challenger, drops the `challenger` alias, and replaces the validation-year history with the new Champion's backtest scores |
+
+- **Q4 gate:** The check now applies when the Champion was trained after the replay (its `replayed_records` is above 0), rather than whenever replayed records exist. Otherwise `ml_train` after a replay would fail on the old Champion before the Challenger could be compared.
+- **Postgres driver:** `psycopg[binary]` aborts on import on serverless. Plain `psycopg` on the image's libpq works. `pg8000` also works, but only with `scramp` pinned above the image's version.
+
+**Results**
+
+| Check | Result |
+|---|---|
+| Synced tables against `serving` | All six match, from 3 to 33,623 rows |
+| Replay | 25 of 25 faults saved to Lakebase, original event times kept |
+| `lakebase_to_bronze` | 25 versions in 33 seconds, inside the 2-minute target. A re-run appended 0 |
+| Silver after refresh | 26 failed awaiting replacement: the 25 replayed and 1 from before |
+| Lakebase after promotion | 9,974 in service, all scored by version 5 |
+| Run times | `refresh` 17 min, `ml_train` 18 to 24 min, `ml_promote` 21 min. `sync` takes 4 to 7 minutes of each |
+
+**Champion against Challenger, same validation window** (65 actual Failures, 11 of them replayed)
+
+| | Champion v4 | Challenger v5 |
+|---|---|---|
+| Backtest AUC | 0.746 | 0.753 |
+| Top 10% capture | 37% | 28% |
+| Expected Failures | 66 | 79 |
+| Bad Batch lift against same-era peers | 2.94x | 4.05x |
+| Bad Batch units in today's top 10% | 29 | 136 |
+
+- **Shift:** 897 of 951 Bad Batch units move up, by 2,068 places on average; other units move down by 218 on average.
+- **After promotion:** Voltaris 2009 and 2010 are in the top 3 cohorts under 25, at 4.1x and 3.0x, with Northbank 2009 between them at 3.8x. `install_year` is still the top driver.
+- **Honest caveat:** The Challenger is no more accurate overall on the window. It's better on the Bad Batch and slightly worse on top 10% capture. The story is that field records moved the model, not that it improved overall.
+- **State left behind:** The workspace is now after the replay, with version 5 as Champion. Before a live demo, the replay has to be undone: remove the replayed rows from Lakebase and bronze, run a full pipeline refresh, and make version 4 Champion again. That reset belongs in the Phase 8 runbook.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |
 |---|---|---|
-| Synced table and database bundle resources work on Free Edition | Phase 5 | Move resources to setup tasks |
+| Synced table and database bundle resources work on Free Edition | Phase 5: proven | |
 | Compute quota handles 10,000 units | Phase 2 | Go back to the user before cutting further |
-| Bad batch and retrain shift are visible enough | Phases 2–4 | Go back to the user before changing the multiplier |
+| Bad batch and retrain shift are visible enough | Phases 2–5: proven, with the Q4 check after the replay | |
 | `llama-4-maverick` handles extraction and photo tags | Phase 6 | Go back to the user about photo tagging |
 | Voice works reliably on the iPhone | Phase 6 | Typed notes, with voice optional |
 | Open sharing is allowed | Phase 7 | Keep the SQL and mark the check unmet |
