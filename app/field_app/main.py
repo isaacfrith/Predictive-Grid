@@ -6,16 +6,17 @@ import os
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from field_app.assets import asset_detail, summary
 from field_app.work_events import WorkEventIn, new_version, problem
 
 STATIC = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
 
 
-def create_app(store, write_back) -> FastAPI:
+def create_app(store, write_back, today=dt.date.today) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
 
     @app.get("/api/health")
@@ -63,6 +64,32 @@ def create_app(store, write_back) -> FastAPI:
     @app.get("/api/work-events/{event_id}/versions")
     def work_event_versions(event_id: uuid.UUID) -> list[dict]:
         return [row | {"event_id": str(row["event_id"])} for row in store.versions(str(event_id))]
+
+    @app.get("/api/transformers")
+    def search(q: str) -> list[dict]:
+        return [summary(row) for row in store.find(q.strip().upper())]
+
+    @app.get("/api/transformers/nearest")
+    def nearest(lat: float, lon: float, limit: int = Query(10, ge=1, le=50)) -> list[dict]:
+        return [summary(row) | {"distance_m": row["distance_m"]} for row in store.nearest(lat, lon, limit)]
+
+    @app.get("/api/transformers/at-risk")
+    def at_risk(network_owner: str | None = None, feeder_id: str | None = None,
+                limit: int = Query(100, ge=1, le=500)) -> list[dict]:
+        return [summary(row) for row in store.at_risk(network_owner, feeder_id, limit)]
+
+    # The app serves every Network Owner (ADR 0002); these filters are a convenience, not access control.
+    @app.get("/api/filters")
+    def filters() -> dict:
+        return {"network_owners": store.network_owners()}
+
+    @app.get("/api/transformers/{transformer_id}")
+    def transformer_detail(transformer_id: str) -> dict:
+        transformer = store.asset(transformer_id)
+        if transformer is None:
+            raise HTTPException(404, f"No Transformer {transformer_id}")
+        detail = asset_detail(transformer, today())
+        return detail | {"work_events": store.history(transformer_id)}
 
     @app.get("/api/transformers/{transformer_id}/app-events")
     def app_events(transformer_id: str) -> list[dict]:

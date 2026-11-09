@@ -12,10 +12,10 @@ import setup  # noqa: E402
 TRANSFORMATIONS = ROOT / "src" / "pipeline" / "transformations"
 
 
-def test_pipeline_model_and_write_back_never_read_ground_truth():
+def test_pipeline_model_write_back_and_app_never_read_ground_truth():
     # Grants can't enforce this for a single admin user, so the code is checked instead.
-    for folder in ("pipeline", "ml", "lakebase"):
-        for path in (ROOT / "src" / folder).rglob("*"):
+    for folder in (ROOT / "src" / "pipeline", ROOT / "src" / "ml", ROOT / "src" / "lakebase", ROOT / "app"):
+        for path in folder.rglob("*"):
             if path.suffix in {".py", ".sql"}:
                 assert not re.search(r"\btruth\.", path.read_text()), path
 

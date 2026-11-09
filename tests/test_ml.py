@@ -107,3 +107,10 @@ def test_model_ranks_a_planted_high_hazard_group_first():
     booster = train.fit(frame, seed=1)
     p = train.predict(booster, frame)
     assert p[bad].mean() > 3 * p[~bad].mean()
+
+
+def test_the_field_app_has_plain_words_for_every_model_feature():
+    sys.path.insert(0, str(Path(__file__).parents[1] / "app"))
+    from field_app.assets import PLAIN_DRIVERS
+
+    assert set(PLAIN_DRIVERS) == set(ml_common.feature_names())
