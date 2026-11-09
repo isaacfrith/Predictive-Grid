@@ -4,15 +4,19 @@ import os
 import time
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 TOKEN_SECONDS = 50 * 60  # Lakebase tokens last an hour
-CONNECT_ATTEMPTS = 4
+# A connection authenticates once, so it outlives its token; recycling it anyway keeps each one short-lived.
+CONNECTION_SECONDS = 30 * 60
 
 
 class LakebaseConnector:
-    """Opens connections with a cached OAuth token, retrying while an idle compute wakes up.
+    """A pool of connections, each opened with a cached OAuth token.
 
-    PGHOST, PGDATABASE, PGUSER and PGSSLMODE come from the app's postgres resource.
+    PGHOST, PGDATABASE, PGUSER and PGSSLMODE come from the app's postgres resource. Reusing connections keeps
+    a map viewport within its 2 seconds (Q35). Each connection is checked before use, and a new one is retried
+    while an idle compute wakes up, so the first tap of a demo doesn't fail.
     """
 
     def __init__(self, workspace, endpoint: str):
@@ -26,14 +30,18 @@ class LakebaseConnector:
             self._expires = time.monotonic() + TOKEN_SECONDS
         return self._token
 
-    def __call__(self) -> psycopg.Connection:
-        for attempt in range(CONNECT_ATTEMPTS):
-            try:
-                return psycopg.connect(password=self._password(), connect_timeout=10)
-            except psycopg.OperationalError:
-                if attempt == CONNECT_ATTEMPTS - 1:
-                    raise
-                time.sleep(2**attempt)
+    def pool(self) -> ConnectionPool:
+        password = self._password
+
+        class TokenConnection(psycopg.Connection):
+            @classmethod
+            def connect(cls, conninfo: str = "", **kwargs):
+                return super().connect(conninfo, password=password(), connect_timeout=10, **kwargs)
+
+        return ConnectionPool(
+            connection_class=TokenConnection, min_size=1, max_size=8, max_lifetime=CONNECTION_SECONDS,
+            check=ConnectionPool.check_connection, reconnect_timeout=120, open=True,
+        )
 
 
 def production_dependencies():
@@ -43,6 +51,7 @@ def production_dependencies():
     from field_app.write_back import WriteBack
 
     workspace = WorkspaceClient()
-    store = PostgresStore(LakebaseConnector(workspace, os.environ["LAKEBASE_ENDPOINT"]))
+    pool = LakebaseConnector(workspace, os.environ["LAKEBASE_ENDPOINT"]).pool()
+    store = PostgresStore(pool.connection)
     write_back = WriteBack(workspace.jobs, job_id=int(os.environ["WRITE_BACK_JOB_ID"]))
     return {"store": store, "write_back": write_back}

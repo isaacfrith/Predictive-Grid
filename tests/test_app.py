@@ -480,3 +480,9 @@ def test_the_network_map_page_is_served_with_its_synthetic_data_banner():
 
     assert page.status_code == 200
     assert "Real public pole locations (OSM). Network, status and risk are synthetic." in page.text
+
+
+def test_map_responses_are_compressed_for_the_planners_browser(client):
+    response = client.get("/api/map", params={"zoom": 17, **BAYCOAST_BOX}, headers={"Accept-Encoding": "gzip"})
+
+    assert response.headers["content-encoding"] == "gzip"

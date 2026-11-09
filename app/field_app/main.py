@@ -8,6 +8,7 @@ from typing import Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
+    # A close-in map view is thousands of features, which compress about tenfold (Q35's 2 seconds).
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     @app.get("/api/health")
     def health() -> dict:
