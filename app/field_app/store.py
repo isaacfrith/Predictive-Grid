@@ -38,6 +38,11 @@ MAP_ASSETS = {
         "f.lat", "f.lon", "true",
     ),
 }
+# The ranking table's sorts: biggest risers first, or either model's rank, riskiest first.
+RANKING_ORDER = {
+    "rank_change": "s.rank_change DESC", "challenger_rank": "s.challenger_risk_rank",
+    "champion_rank": "s.champion_risk_rank",
+}
 IN_BOX = "{lat} BETWEEN %(south)s AND %(north)s AND {lon} BETWEEN %(west)s AND %(east)s"
 
 
@@ -223,3 +228,43 @@ class PostgresStore:
         return self._query(
             "SELECT photo_id::text, event_id::text, volume_path, tags, created_at FROM app.work_event_photo "
             "WHERE event_id = %s ORDER BY created_at, photo_id", (event_id,))
+
+    def champion_version(self) -> str | None:
+        """The version the fleet's current Risk comes from."""
+        rows = self._query("SELECT model_version FROM lakebase.transformer WHERE risk_rank IS NOT NULL "
+                           "GROUP BY model_version ORDER BY count(*) DESC LIMIT 1")
+        return rows[0]["model_version"] if rows else None
+
+    def model_comparison(self) -> dict:
+        """The latest comparison by alias, each with its training context from the model evaluation."""
+        rows = self._query(
+            "SELECT c.*, e.trained_at, e.replayed_records FROM lakebase.model_comparison c "
+            "LEFT JOIN lakebase.model_evaluation e ON e.model_version = c.model_version AND e.model = 'xgboost'")
+        return {row["alias"]: row for row in rows}
+
+    def model_evaluation(self, model_version: str) -> dict | None:
+        rows = self._query("SELECT * FROM lakebase.model_evaluation WHERE model_version = %s AND model = 'xgboost'",
+                           (model_version,))
+        return rows[0] if rows else None
+
+    def batch_movement(self) -> dict:
+        """How the Challenger moved the Bad Batch: units moving up the ranking, and mean rank change against the rest."""
+        return self._query(
+            """
+            SELECT count(*) FILTER (WHERE is_bad_batch_description) AS units,
+                   count(*) FILTER (WHERE is_bad_batch_description AND rank_change > 0) AS moved_up,
+                   round(avg(rank_change) FILTER (WHERE is_bad_batch_description), 1)::float AS mean_rank_change,
+                   round(avg(rank_change) FILTER (WHERE NOT is_bad_batch_description), 1)::float AS rest_mean_rank_change
+            FROM lakebase.challenger_scores
+            """
+        )[0]
+
+    def ranking(self, order_by: str, limit: int) -> list[dict]:
+        """Each Transformer's rank under both models. `order_by` is one of RANKING_ORDER's keys."""
+        return self._query(
+            "SELECT s.transformer_id, t.manufacturer, t.network_owner, s.champion_risk_rank, s.challenger_risk_rank, "
+            "s.rank_change, s.champion_p_fail_12m, s.challenger_p_fail_12m, s.is_bad_batch_description "
+            "FROM lakebase.challenger_scores s LEFT JOIN lakebase.transformer t USING (transformer_id) "
+            f"ORDER BY {RANKING_ORDER[order_by]}, s.transformer_id LIMIT %s",
+            (limit,),
+        )

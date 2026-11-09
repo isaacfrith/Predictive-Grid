@@ -11,6 +11,10 @@ resources:
             value_from: postgres
           - name: WRITE_BACK_JOB_ID
             value_from: write-back-job
+          - name: TRAIN_JOB_ID
+            value_from: train-job
+          - name: PROMOTE_JOB_ID
+            value_from: promote-job
           - name: VISION_ENDPOINT
             value_from: vision-endpoint
           - name: PHOTOS_VOLUME
@@ -24,6 +28,14 @@ resources:
         - name: write-back-job
           job:
             id: ${resources.jobs.lakebase_to_bronze.id}
+            permission: CAN_MANAGE_RUN
+        - name: train-job
+          job:
+            id: ${resources.jobs.ml_train.id}
+            permission: CAN_MANAGE_RUN
+        - name: promote-job
+          job:
+            id: ${resources.jobs.ml_promote.id}
             permission: CAN_MANAGE_RUN
         - name: vision-endpoint
           serving_endpoint:

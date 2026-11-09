@@ -1,4 +1,4 @@
-// The field screens: Find, Asset Detail and Log Work, routed by the URL hash so the back button works.
+// The field screens: Find, Asset Detail, Log Work and Retrain, routed by the URL hash so the back button works.
 
 const screen = document.getElementById("screen");
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -409,6 +409,116 @@ function showSaved(t, saved, photos = [], photosFailed = []) {
   });
 }
 
+// ---- Retrain --------------------------------------------------------------------------------------------------
+
+const RUN_LABEL = {
+  QUEUED: "Queued", PENDING: "Starting", BLOCKED: "Waiting", RUNNING: "Running", TERMINATING: "Finishing",
+  WAITING_FOR_RETRY: "Retrying",
+};
+const RANKING_SORT = { rank_change: "Biggest risers", challenger_rank: "Challenger rank", champion_rank: "Champion rank" };
+const percent = (value) => (value == null ? "—" : `${(value * 100).toFixed(1)}%`);
+const fixed = (value, digits) => (value == null ? "—" : Number(value).toFixed(digits));
+const signed = (value) => (value == null ? "—" : `${value > 0 ? "+" : ""}${Number(value).toLocaleString()}`);
+const running = (run) => Boolean(run && RUN_LABEL[run.state]);
+
+function runText(job, run) {
+  if (!run) return `${job}: no runs yet.`;
+  const state = RUN_LABEL[run.state] || (run.result ? words(run.result.toLowerCase()) : words(run.state.toLowerCase()));
+  return `${job}: ${state}. <a href="${esc(run.url)}" target="_blank" rel="noopener">Open the run</a>`;
+}
+
+function modelRows(champion, challenger) {
+  const rows = [
+    ["Model version", (m) => esc(m.model_version)],
+    ["Trained", (m) => (m.trained_at ? dateTime(m.trained_at) : "—")],
+    ["Replayed records in training", (m) => (m.replayed_records ?? "—").toLocaleString()],
+    ["AUC", (m) => fixed(m.auc, 3)],
+    ["Failures caught in the top 10%", (m) => percent(m.top_10pct_capture)],
+    ["Brier score", (m) => fixed(m.brier, 4)],
+    ["Expected / actual Failures", (m) => `${fixed(m.expected_failures, 0)} / ${fixed(m.actual_failures, 0)}`],
+    ...(challenger ? [
+      ["Bad Batch Risk against peers", (m) => `${fixed(m.batch_lift, 1)}×`],
+      ["Bad Batch units in the top 10%", (m) => (m.batch_units_top_10pct ?? "—").toLocaleString()],
+    ] : []),
+  ];
+  const models = challenger ? [champion, challenger] : [champion];
+  return `<table class="compare"><thead><tr><th></th><th>Champion</th>${challenger ? "<th>Challenger</th>" : ""}</tr></thead>
+    <tbody>${rows.map(([label, cell]) => `<tr><th scope="row">${label}</th>${models.map((m) =>
+      `<td>${cell(m)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function rankingRows(rows) {
+  return rows.map((r) => `<tr>
+    <td><a href="#/t/${encodeURIComponent(r.transformer_id)}">${esc(r.transformer_id)}</a>
+      ${r.is_bad_batch_description ? chip("Bad Batch", "high") : ""}<small>${esc(r.manufacturer)}</small></td>
+    <td>${r.champion_risk_rank.toLocaleString()}</td><td>${r.challenger_risk_rank.toLocaleString()}</td>
+    <td class="${r.rank_change > 0 ? "up" : r.rank_change < 0 ? "down" : ""}">${signed(r.rank_change)}</td></tr>`).join("");
+}
+
+let retrainPoll = null;
+
+async function retrainScreen(sort = "rank_change") {
+  clearTimeout(retrainPoll);
+  let screenData, ranking;
+  try {
+    [screenData, ranking] = await Promise.all([api("/api/retrain"), api(`/api/retrain/ranking?sort=${sort}`)]);
+  } catch (error) { failed(error); return; }
+  const { champion, challenger, batch, runs } = screenData;
+  const training = running(runs.train), promoting = running(runs.promote);
+
+  show(`
+    <h1>Retrain</h1>
+    <p>The Champion produces today's Risk. A Challenger is trained on newer records and compared on the same
+      validation window before it takes over.</p>
+    ${challenger ? `<div class="banner quiet">Version ${esc(challenger.model_version)} was trained
+      ${challenger.trained_at ? dateTime(challenger.trained_at) : ""} with
+      ${(challenger.replayed_records ?? 0).toLocaleString()} replayed Bad Batch records. Those replayed records, not
+      one live Work Event, cause the shift shown here.</div>`
+      : `<div class="banner quiet">No Challenger. Version ${esc(champion.model_version)} is the Champion. Start a
+      retrain to train one on the latest records.</div>`}
+    <div class="card">${modelRows(champion, challenger)}</div>
+    ${batch ? `<div class="card"><h2>Bad Batch movement</h2>
+      <p style="margin:0"><strong>${batch.moved_up.toLocaleString()} of ${batch.units.toLocaleString()}</strong>
+        Bad Batch Transformers moved up the ranking under the Challenger, by ${signed(batch.mean_rank_change)} places
+        on average. The rest of the fleet moved ${signed(batch.rest_mean_rank_change)}.</p>
+      <div class="hint">Bad Batch here means the make and install years in its description.</div></div>` : ""}
+    <div class="card stack">
+      <button id="train" class="wide"${training ? " disabled" : ""}>${training ? "Retrain running…" : "Start retrain"}</button>
+      <div class="hint">${runText("ml_train", runs.train)}</div>
+      <button id="promote" class="secondary wide"${!challenger || promoting ? " disabled" : ""}>${promoting
+        ? "Promoting…" : challenger ? `Promote version ${esc(challenger.model_version)}` : "Promote (no Challenger)"}</button>
+      <div class="hint">${runText("ml_promote", runs.promote)}</div>
+      <p id="retrain-problem" class="error" hidden></p>
+    </div>
+    ${challenger ? `<div class="card"><h2>Rank changes</h2>
+      ${segmented("sort", "Sort by", Object.entries(RANKING_SORT), sort)}
+      <div class="scroll"><table class="ranking"><thead><tr><th>Transformer</th><th>Champion rank</th>
+        <th>Challenger rank</th><th>Change</th></tr></thead><tbody>${rankingRows(ranking)}</tbody></table></div>
+      <div class="hint">The first ${ranking.length} Transformers by this order. Rank 1 is the riskiest.</div></div>` : ""}`);
+
+  const problem = document.getElementById("retrain-problem");
+  const startJob = (button, path) => button.addEventListener("click", async () => {
+    button.disabled = true;
+    problem.hidden = true;
+    try {
+      await api(path, { method: "POST" });
+      retrainScreen(sort);
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+      button.disabled = false;
+    }
+  });
+  startJob(document.getElementById("train"), "/api/retrain/train");
+  startJob(document.getElementById("promote"), "/api/retrain/promote");
+  document.querySelectorAll('input[name="sort"]').forEach((input) =>
+    input.addEventListener("change", () => retrainScreen(input.value)));
+  // Follow a run while it's in progress, but only while this screen is showing.
+  if (training || promoting) {
+    retrainPoll = setTimeout(() => { if (location.hash === "#/retrain") retrainScreen(sort); }, 15000);
+  }
+}
+
 // ---- Photos ---------------------------------------------------------------------------------------------------
 
 const PHOTO_EDGE = 1600;  // Enough to see a defect, small enough to upload from the field.
@@ -497,7 +607,8 @@ async function uploadPhotos(eventId, photos) {
 
 function route() {
   const [, kind, id, action, eventId] = location.hash.replace(/^#/, "").split("/").map(decodeURIComponent);
-  if (kind === "t" && id && action === "log") logWork(id);
+  if (kind === "retrain") retrainScreen();
+  else if (kind === "t" && id && action === "log") logWork(id);
   else if (kind === "t" && id && action === "edit" && eventId) logWork(id, eventId);
   else if (kind === "t" && id) detail(id);
   else find();

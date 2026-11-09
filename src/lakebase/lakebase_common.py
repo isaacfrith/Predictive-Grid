@@ -9,7 +9,12 @@ DATABASE = "fieldapp"
 SYNCED_SCHEMA = "lakebase"
 APP_TABLE = "app.work_event_version"
 PHOTO_TABLE = "app.work_event_photo"
-SYNCED_TABLES = ("transformer", "pole", "line_span", "work_event", "feeder_summary", "network_owner")
+# Each synced table and its source schema: the serving copies, then the retrain screen's model comparison.
+SYNCED_TABLES = {
+    "transformer": "serving", "pole": "serving", "line_span": "serving", "work_event": "serving",
+    "feeder_summary": "serving", "network_owner": "serving",
+    "model_comparison": "ml", "challenger_scores": "ml", "model_evaluation": "ml",
+}
 SOURCES = ("form", "voice", "replay")
 # The columns a saved version carries, in bronze.app_work_event order.
 EVENT_COLUMNS = (

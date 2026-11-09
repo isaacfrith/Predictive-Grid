@@ -12,7 +12,7 @@ resources:
       postgres_database: fieldapp
       role: projects/${var.lakebase_project}/branches/production/roles/${workspace.current_user.short_name}
 
-  # Snapshot copies of the unfiltered serving tables (ADR 0002) for the field app. Postgres gets them as
+  # Snapshot copies of the unfiltered serving tables (ADR 0002), and the model comparison, for the field app. Postgres gets them as
   # read-only tables in schema `lakebase`; the app writes only to its own `app` schema.
   postgres_synced_tables:
     transformer:
@@ -59,6 +59,30 @@ resources:
       synced_table_id: ${var.catalog}.lakebase.network_owner
       source_table_full_name: ${var.catalog}.serving.network_owner
       primary_key_columns: [network_owner]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    model_comparison:
+      synced_table_id: ${var.catalog}.lakebase.model_comparison
+      source_table_full_name: ${var.catalog}.ml.model_comparison
+      primary_key_columns: [alias]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    challenger_scores:
+      synced_table_id: ${var.catalog}.lakebase.challenger_scores
+      source_table_full_name: ${var.catalog}.ml.challenger_scores
+      primary_key_columns: [transformer_id]
+      scheduling_policy: SNAPSHOT
+      branch: projects/${var.lakebase_project}/branches/production
+      postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}
+      create_database_objects_if_missing: true
+    model_evaluation:
+      synced_table_id: ${var.catalog}.lakebase.model_evaluation
+      source_table_full_name: ${var.catalog}.ml.model_evaluation
+      primary_key_columns: [model_version, model]
       scheduling_policy: SNAPSHOT
       branch: projects/${var.lakebase_project}/branches/production
       postgres_database: ${resources.postgres_databases.fieldapp.postgres_database}

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import pg_setup  # noqa: E402
 from field_app.main import create_app  # noqa: E402
 from field_app.store import PostgresStore  # noqa: E402
+from field_app.retrain import Retrain  # noqa: E402
 from field_app.write_back import WriteBack  # noqa: E402
 
 # A small slice of the synced serving tables, with the columns the app reads.
@@ -93,16 +94,21 @@ class FakeJobs:
         self.active_states = list(active_states)
         self.fail = fail
         self.started = 0
+        self.started_jobs = []
 
-    def list_runs(self, job_id, active_only):
+    def list_runs(self, job_id, active_only=False, limit=None):
         if self.fail:
             raise RuntimeError("Jobs API unavailable")
-        return [SimpleNamespace(state=SimpleNamespace(life_cycle_state=SimpleNamespace(value=state)))
-                for state in self.active_states]
+        runs = [SimpleNamespace(run_id=100 + i, run_page_url=f"https://runs/{100 + i}", state=SimpleNamespace(
+                    life_cycle_state=SimpleNamespace(value=state), result_state=None))
+                for i, state in enumerate(self.active_states)]
+        return runs[::-1][:limit]
 
     def run_now(self, job_id):
         self.started += 1
+        self.started_jobs.append(job_id)
         self.active_states.append("QUEUED")
+        return SimpleNamespace(run_id=99 + len(self.active_states))
 
 
 @pytest.fixture(scope="module")
@@ -615,3 +621,117 @@ def test_attaching_a_photo_sends_it_to_bronze_on_the_write_back_run_the_save_que
 
     assert response.json()["write_back"] == "already_queued"
     assert jobs.started == 1
+
+
+# The synced comparison and evaluation tables. The fleet above is scored with version 5.
+RETRAIN_SYNCED = [
+    """CREATE TABLE lakebase.model_comparison (
+         alias TEXT PRIMARY KEY, model_version TEXT, split_date DATE, auc DOUBLE PRECISION,
+         top_10pct_capture DOUBLE PRECISION, brier DOUBLE PRECISION, expected_failures DOUBLE PRECISION,
+         actual_failures DOUBLE PRECISION, batch_lift DOUBLE PRECISION, batch_units_top_10pct BIGINT,
+         compared_at TIMESTAMPTZ)""",
+    """CREATE TABLE lakebase.challenger_scores (
+         transformer_id TEXT PRIMARY KEY, champion_version TEXT, champion_p_fail_12m DOUBLE PRECISION,
+         champion_risk_rank BIGINT, challenger_version TEXT, challenger_p_fail_12m DOUBLE PRECISION,
+         challenger_risk_rank BIGINT, rank_change BIGINT, is_bad_batch_description BOOLEAN, compared_at TIMESTAMPTZ)""",
+    """CREATE TABLE lakebase.model_evaluation (
+         model_version TEXT, run_id TEXT, trained_at TIMESTAMPTZ, model TEXT, split_date DATE, replayed_records BIGINT,
+         auc DOUBLE PRECISION, top_10pct_capture DOUBLE PRECISION, brier DOUBLE PRECISION,
+         expected_failures DOUBLE PRECISION, actual_failures DOUBLE PRECISION, PRIMARY KEY (model_version, model))""",
+    """INSERT INTO lakebase.model_evaluation VALUES
+         ('4', 'r4', '2026-11-08 23:34Z', 'xgboost', '2025-10-31', 0, 0.746, 0.369, 0.0067, 65.7, 65),
+         ('4', 'r4', '2026-11-08 23:34Z', 'cox', '2025-10-31', 0, 0.70, 0.30, 0.0070, 60.0, 65),
+         ('5', 'r5', '2026-11-09 00:21Z', 'xgboost', '2025-10-31', 25, 0.753, 0.277, 0.0071, 79.4, 65),
+         ('6', 'r6', '2026-11-09 03:00Z', 'xgboost', '2025-10-31', 31, 0.760, 0.300, 0.0069, 70.1, 65)""",
+]
+
+
+def comparison(champion: str, challenger: str) -> list[str]:
+    """A comparison of two versions, with T-000001 in the Bad Batch moving up and T-000004 moving down."""
+    return [
+        f"""INSERT INTO lakebase.model_comparison VALUES
+             ('champion', '{champion}', '2025-10-31', 0.746, 0.369, 0.0067, 65.7, 65, 2.9, 29, '2026-11-09 00:23Z'),
+             ('challenger', '{challenger}', '2025-10-31', 0.753, 0.277, 0.0071, 79.4, 65, 4.0, 136, '2026-11-09 00:23Z')""",
+        f"""INSERT INTO lakebase.challenger_scores VALUES
+             ('T-000001', '{champion}', 0.10, 20, '{challenger}', 0.21, 3, 17, true, '2026-11-09 00:23Z'),
+             ('T-000005', '{champion}', 0.12, 7, '{challenger}', 0.12, 7, 0, true, '2026-11-09 00:23Z'),
+             ('T-000004', '{champion}', 0.09, 4, '{challenger}', 0.09, 10, -6, false, '2026-11-09 00:23Z'),
+             ('T-000006', '{champion}', 0.01, 400, '{challenger}', 0.01, 398, 2, false, '2026-11-09 00:23Z')""",
+    ]
+
+
+def retrain_client(database, store, jobs, *seed):
+    with psycopg.connect(database, autocommit=True) as connection:
+        for statement in RETRAIN_SYNCED + list(seed):
+            connection.execute(statement)
+    return TestClient(create_app(store=store, write_back=WriteBack(FakeJobs(), job_id=1), retrain=Retrain(jobs, 2, 3)))
+
+
+def test_after_a_promotion_the_settled_comparison_shows_no_challenger_and_promote_is_refused(database, store):
+    jobs = FakeJobs()
+    client = retrain_client(database, store, jobs, *comparison(champion="4", challenger="5"))
+
+    screen = client.get("/api/retrain").json()
+    promote = client.post("/api/retrain/promote")
+
+    assert screen["challenger"] is None
+    assert (screen["champion"]["model_version"], screen["champion"]["replayed_records"]) == ("5", 25)
+    assert promote.status_code == 409
+    assert jobs.started == 0
+
+
+def test_a_challenger_is_shown_beside_the_champion_with_how_it_was_trained_and_can_be_promoted(database, store):
+    jobs = FakeJobs()
+    client = retrain_client(database, store, jobs, *comparison(champion="5", challenger="6"))
+
+    screen = client.get("/api/retrain").json()
+    promote = client.post("/api/retrain/promote")
+
+    assert [(m["model_version"], m["auc"], m["replayed_records"]) for m in (screen["champion"], screen["challenger"])] \
+        == [("5", 0.746, 25), ("6", 0.753, 31)]
+    assert screen["challenger"]["trained_at"].startswith("2026-11-09T03:00")
+    assert screen["batch"] == {"units": 2, "moved_up": 1, "mean_rank_change": 8.5, "rest_mean_rank_change": -2.0}
+    assert promote.status_code == 202
+    assert jobs.started_jobs == [3]
+
+
+@pytest.mark.parametrize(("sort", "expected"), [
+    ("rank_change", ["T-000001", "T-000006", "T-000005", "T-000004"]),
+    ("challenger_rank", ["T-000001", "T-000005", "T-000004", "T-000006"]),
+    ("champion_rank", ["T-000004", "T-000005", "T-000001", "T-000006"]),
+])
+def test_the_ranking_table_sorts_rank_changes_by_the_column_chosen(database, store, sort, expected):
+    client = retrain_client(database, store, FakeJobs(), *comparison(champion="5", challenger="6"))
+
+    rows = client.get("/api/retrain/ranking", params={"sort": sort}).json()
+
+    assert [row["transformer_id"] for row in rows] == expected
+    first = next(row for row in rows if row["transformer_id"] == "T-000001")
+    assert (first["manufacturer"], first["is_bad_batch_description"], first["rank_change"]) == ("Voltaris", True, 17)
+
+
+def test_the_ranking_table_is_empty_without_a_challenger(database, store):
+    client = retrain_client(database, store, FakeJobs(), *comparison(champion="4", challenger="5"))
+
+    assert client.get("/api/retrain/ranking").json() == []
+
+
+def test_start_retrain_runs_ml_train_and_the_screen_shows_the_run(database, store):
+    jobs = FakeJobs()
+    client = retrain_client(database, store, jobs, *comparison(champion="4", challenger="5"))
+
+    started = client.post("/api/retrain/train")
+
+    assert started.status_code == 202
+    assert jobs.started_jobs == [2]
+    runs = client.get("/api/retrain").json()["runs"]
+    assert runs["train"] == {"run_id": started.json()["run_id"], "state": "QUEUED", "result": None,
+                             "url": f"https://runs/{started.json()['run_id']}"}
+
+
+def test_a_second_retrain_is_refused_while_one_is_running(database, store):
+    jobs = FakeJobs(active_states=["RUNNING"])
+    client = retrain_client(database, store, jobs, *comparison(champion="4", challenger="5"))
+
+    assert client.post("/api/retrain/train").status_code == 409
+    assert jobs.started == 0

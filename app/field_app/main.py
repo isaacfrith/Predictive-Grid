@@ -13,15 +13,18 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from field_app.assets import asset_detail, summary
-from field_app.photos import DEFECT_TAGS, photo_key, suggest_tags
 from field_app.network_map import ASSET_TYPES, REPLACE_STATUSES, ROW_CAP, Viewport, viewport_features
+from field_app.photos import DEFECT_TAGS, photo_key, suggest_tags
+from field_app.retrain import JOBS as RETRAIN_JOBS, challenger_is_current
+from field_app.store import RANKING_ORDER
 from field_app.work_events import EVENT_TYPES, FAILURE_MODES, WorkEventIn, new_version, problem
 
 STATIC = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
 
 
-def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, vision=None, photo_volume=None) -> FastAPI:
+def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, vision=None, photo_volume=None,
+               retrain=None) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
     # A close-in map view is thousands of features, which compress about tenfold (Q35's 2 seconds).
     app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -102,6 +105,49 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
     @app.get("/api/work-events/{event_id}/photos")
     def work_event_photos(event_id: uuid.UUID) -> list[dict]:
         return store.photos(str(event_id))
+
+    def compared() -> tuple[dict, dict | None]:
+        comparison = store.model_comparison()
+        champion_version = store.champion_version()
+        if challenger_is_current(comparison, champion_version):
+            return comparison["champion"], comparison["challenger"]
+        return store.model_evaluation(champion_version) or {"model_version": champion_version}, None
+
+    # The retrain screen (ADR 0004): the Challenger, if any, with its replayed records and when it was trained.
+    @app.get("/api/retrain")
+    def retrain_screen() -> dict:
+        champion, challenger = compared()
+        return {"champion": champion, "challenger": challenger,
+                "batch": store.batch_movement() if challenger else None,
+                "runs": {kind: latest_run(kind) for kind in RETRAIN_JOBS}}
+
+    def latest_run(kind: str) -> dict | None:
+        # The comparison still shows if the Jobs API is down; only the run status is missing.
+        try:
+            return retrain.latest(kind)
+        except Exception:
+            logger.exception("Couldn't read the %s runs", kind)
+            return None
+
+    def start(kind: str) -> dict:
+        if retrain.active(kind):
+            raise HTTPException(409, f"ml_{kind} is already running.")
+        return {"run_id": retrain.start(kind)}
+
+    @app.post("/api/retrain/train", status_code=202)
+    def start_retrain() -> dict:
+        return start("train")
+
+    @app.get("/api/retrain/ranking")
+    def retrain_ranking(sort: Literal[tuple(RANKING_ORDER)] = "rank_change",
+                        limit: int = Query(100, ge=1, le=1000)) -> list[dict]:
+        return store.ranking(sort, limit) if compared()[1] else []
+
+    @app.post("/api/retrain/promote", status_code=202)
+    def promote() -> dict:
+        if compared()[1] is None:
+            raise HTTPException(409, "No Challenger to promote. Start a retrain first.")
+        return start("promote")
 
     @app.get("/api/transformers")
     def search(q: str) -> list[dict]:

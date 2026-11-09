@@ -8,6 +8,10 @@ env:
     valueFrom: postgres
   - name: WRITE_BACK_JOB_ID
     valueFrom: write-back-job
+  - name: TRAIN_JOB_ID
+    valueFrom: train-job
+  - name: PROMOTE_JOB_ID
+    valueFrom: promote-job
   - name: VISION_ENDPOINT
     valueFrom: vision-endpoint
   - name: PHOTOS_VOLUME

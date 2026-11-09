@@ -91,3 +91,14 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .photos > .photo:first-child { border-top: 0; padding-top: 0; }
 .photo img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; flex: none; background: var(--neutral-bg); }
 .photo .stack { flex: 1; min-width: 0; }
+header nav a + a { margin-left: 14px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 6px; text-align: right; border-top: 1px solid var(--line); vertical-align: top; }
+thead th { border-top: 0; font-size: .85rem; color: var(--muted); font-weight: 600; }
+th[scope="row"], td:first-child { text-align: left; font-weight: 400; }
+.compare th[scope="row"] { color: var(--muted); }
+.ranking small { display: block; color: var(--muted); }
+.ranking .chip { margin-left: 4px; }
+td.up { color: var(--replace); font-weight: 600; }
+td.down { color: var(--ok); }
+.scroll { overflow-x: auto; margin-top: 12px; }

@@ -31,9 +31,9 @@ def test_app_table_has_every_event_column_and_allows_only_known_sources():
 
 def test_every_synced_table_is_declared_in_the_bundle():
     bundle = (ROOT / "resources" / "lakebase.yml").read_text()
-    for table in lakebase_common.SYNCED_TABLES:
+    for table, source_schema in lakebase_common.SYNCED_TABLES.items():
         assert f"${{var.catalog}}.lakebase.{table}" in bundle
-        assert f"${{var.catalog}}.serving.{table}" in bundle
+        assert f"${{var.catalog}}.{source_schema}.{table}" in bundle
 
 
 def test_app_photos_carry_exactly_the_bronze_photo_columns():
