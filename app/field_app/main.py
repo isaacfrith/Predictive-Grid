@@ -43,6 +43,10 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
     def network_map_page() -> FileResponse:
         return FileResponse(STATIC / "map.html")
 
+    @app.get("/about")
+    def about() -> FileResponse:
+        return FileResponse(STATIC / "about.html")
+
     # Q23: voice is checked on the iPhone before anything is built on it.
     @app.get("/voice-check")
     def voice_check() -> FileResponse:

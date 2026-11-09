@@ -735,3 +735,14 @@ def test_a_second_retrain_is_refused_while_one_is_running(database, store):
 
     assert client.post("/api/retrain/train").status_code == 409
     assert jobs.started == 0
+
+
+def test_the_about_page_credits_each_public_source_and_says_the_results_are_synthetic():
+    page = TestClient(create_app(store=None, write_back=None)).get("/about")
+
+    assert page.status_code == 200
+    for source, licence in [("OpenStreetMap", "ODbL"), ("Australian Bureau of Statistics", "CC BY 4.0"),
+                            ("Clean Energy Regulator", "CC BY 4.0"), ("SILO", "CC BY 4.0"),
+                            ("DataVic", "CC BY 4.0"), ("Ausgrid", "No explicit licence")]:
+        assert source in page.text and licence in page.text
+    assert "tuned above the published evidence" in page.text

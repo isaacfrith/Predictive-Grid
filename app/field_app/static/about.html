@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>About Predictive Grid</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <a href="/#/" class="brand">Predictive Grid</a>
+  <nav><a href="/#/retrain">Retrain</a> <a href="/map">Network Map</a></nav>
+</header>
+<main>
+  <h1>About</h1>
+  <div class="banner">This is a demo. The network, its status, Risk and failure rates are synthetic. Pole
+    locations are real public data from OpenStreetMap.</div>
+
+  <div class="card stack">
+    <h2>What's real and what isn't</h2>
+    <p><strong>Real public data:</strong> pole and transformer locations, power lines and the coastline, daily
+      climate, bushfire-prone areas, postal areas, rooftop solar by postcode, and household load shapes.</p>
+    <p><strong>Synthetic:</strong> the Network Owners, Feeders and Transformer fleet, their condition, Work Events,
+      Failures, Risk and Replace Status. Pole and Span Replace Status come from simple rules, not a model.</p>
+    <p style="margin:0"><strong>Tuned above the evidence:</strong> published Australian business cases put real
+      transformer failure rates at about 0.2–0.3% a year. This demo uses 0.6–1.0% a year, and a Bad Batch of about
+      1,000 units that fail about four times as often, so a 10,000-unit fleet has enough Failures to learn from.
+      The failure rates and the Bad Batch are tuned above the published evidence, and these results say nothing
+      about real transformer fleets.</p>
+  </div>
+
+  <div class="card stack">
+    <h2>Models</h2>
+    <p style="margin:0">Risk comes from a model trained on the synthetic history. Photo defect tags are
+      suggestions from a general-purpose vision model, and the Crew Member removes any that are wrong before
+      saving.</p>
+  </div>
+
+  <div class="card">
+    <h2>Data sources and licences</h2>
+    <table class="sources">
+      <thead><tr><th>Source</th><th>Licence</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors: poles,
+          transformers, power lines, coastline and map tiles</td><td>ODbL</td></tr>
+        <tr><td><a href="https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3"
+          >Australian Bureau of Statistics</a>: Postal Areas 2021</td><td>CC BY 4.0</td></tr>
+        <tr><td><a href="https://cer.gov.au">Clean Energy Regulator</a>: small-scale installations by
+          postcode</td><td>CC BY 4.0</td></tr>
+        <tr><td><a href="https://www.longpaddock.qld.gov.au/silo/">SILO</a>, Queensland Government: gridded daily
+          climate</td><td>CC BY 4.0</td></tr>
+        <tr><td><a href="https://discover.data.vic.gov.au">DataVic</a>: Bushfire Prone Areas</td><td>CC BY 4.0</td></tr>
+        <tr><td>Ausgrid: Solar home electricity data, from the Internet Archive's copy</td>
+          <td>No explicit licence found. Ausgrid shared it with "other interested parties"; used here for a
+            personal demo only.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

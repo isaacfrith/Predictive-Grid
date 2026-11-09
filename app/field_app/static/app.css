@@ -102,3 +102,6 @@ th[scope="row"], td:first-child { text-align: left; font-weight: 400; }
 td.up { color: var(--replace); font-weight: 600; }
 td.down { color: var(--ok); }
 .scroll { overflow-x: auto; margin-top: 12px; }
+.sources td, .sources th { text-align: left; }
+.sources td:last-child { white-space: normal; min-width: 7em; }
+footer { max-width: 640px; margin: 0 auto; padding: 0 16px 32px; font-size: .9rem; color: var(--muted); }
