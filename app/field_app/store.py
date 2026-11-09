@@ -211,3 +211,15 @@ class PostgresStore:
 
     def versions(self, event_id: str) -> list[dict]:
         return self._query("SELECT * FROM app.work_event_version WHERE event_id = %s ORDER BY version_id", (event_id,))
+
+    def insert_photo(self, photo_id: str, event_id: str, volume_path: str, tags: list[str]) -> dict:
+        return self._query(
+            "INSERT INTO app.work_event_photo (photo_id, event_id, volume_path, tags) VALUES (%s, %s, %s, %s) "
+            "RETURNING created_at",
+            (photo_id, event_id, volume_path, tags),
+        )[0]
+
+    def photos(self, event_id: str) -> list[dict]:
+        return self._query(
+            "SELECT photo_id::text, event_id::text, volume_path, tags, created_at FROM app.work_event_photo "
+            "WHERE event_id = %s ORDER BY created_at, photo_id", (event_id,))

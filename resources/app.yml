@@ -11,6 +11,10 @@ resources:
             value_from: postgres
           - name: WRITE_BACK_JOB_ID
             value_from: write-back-job
+          - name: VISION_ENDPOINT
+            value_from: vision-endpoint
+          - name: PHOTOS_VOLUME
+            value_from: photos-volume
       resources:
         - name: postgres
           postgres:
@@ -21,3 +25,12 @@ resources:
           job:
             id: ${resources.jobs.lakebase_to_bronze.id}
             permission: CAN_MANAGE_RUN
+        - name: vision-endpoint
+          serving_endpoint:
+            name: ${var.vision_endpoint}
+            permission: CAN_QUERY
+        - name: photos-volume
+          uc_securable:
+            securable_full_name: ${resources.volumes.photos.catalog_name}.${resources.volumes.photos.schema_name}.${resources.volumes.photos.name}
+            securable_type: VOLUME
+            permission: WRITE_VOLUME

@@ -47,6 +47,7 @@ class LakebaseConnector:
 def production_dependencies():
     from databricks.sdk import WorkspaceClient
 
+    from field_app.photos import PhotoVolume, VisionEndpoint
     from field_app.store import PostgresStore
     from field_app.write_back import WriteBack
 
@@ -54,4 +55,6 @@ def production_dependencies():
     pool = LakebaseConnector(workspace, os.environ["LAKEBASE_ENDPOINT"]).pool()
     store = PostgresStore(pool.connection)
     write_back = WriteBack(workspace.jobs, job_id=int(os.environ["WRITE_BACK_JOB_ID"]))
-    return {"store": store, "write_back": write_back}
+    vision = VisionEndpoint(workspace, os.environ["VISION_ENDPOINT"])
+    photo_volume = PhotoVolume(workspace.files, os.environ["PHOTOS_VOLUME"])
+    return {"store": store, "write_back": write_back, "vision": vision, "photo_volume": photo_volume}

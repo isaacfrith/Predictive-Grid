@@ -4,7 +4,7 @@ The app writes only to schema `app`, one row per saved version of a Work Event (
 `lakebase` schema is read-only, since writing to a synced table breaks its sync.
 """
 
-from lakebase_common import APP_TABLE, SOURCES, SYNCED_SCHEMA, connect, parse_args
+from lakebase_common import APP_TABLE, PHOTO_TABLE, SOURCES, SYNCED_SCHEMA, connect, parse_args
 
 
 def statements(app_client_id: str | None = None) -> list[str]:
@@ -13,13 +13,15 @@ def statements(app_client_id: str | None = None) -> list[str]:
 
 
 def grant_statements(app_client_id: str) -> list[str]:
-    """The field app reads the synced copies and its own tables, and adds versions. It never updates or deletes."""
+    """The field app reads the synced copies and its own tables, and adds versions and photos. It never updates
+    or deletes."""
     app = f'"{app_client_id}"'
     return [
         f"GRANT USAGE ON SCHEMA {SYNCED_SCHEMA}, app TO {app}",
         f"GRANT SELECT ON ALL TABLES IN SCHEMA {SYNCED_SCHEMA} TO {app}",
         f"GRANT SELECT, INSERT ON {APP_TABLE} TO {app}",
         f"GRANT SELECT ON app.work_event_latest TO {app}",
+        f"GRANT SELECT, INSERT ON {PHOTO_TABLE} TO {app}",
     ]
 
 
@@ -64,6 +66,18 @@ def schema_statements(sources: str) -> list[str]:
         """,
         f"CREATE INDEX IF NOT EXISTS work_event_version_updated_at ON {APP_TABLE} (updated_at)",
         f"CREATE INDEX IF NOT EXISTS work_event_version_transformer ON {APP_TABLE} (transformer_id)",
+        # A photo belongs to the event, not a version, so it stays with every edit. Tags are the confirmed ones.
+        f"""
+        CREATE TABLE IF NOT EXISTS {PHOTO_TABLE} (
+          photo_id UUID PRIMARY KEY,
+          event_id UUID NOT NULL,
+          volume_path TEXT NOT NULL,
+          tags TEXT[] NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """,
+        f"CREATE INDEX IF NOT EXISTS work_event_photo_event ON {PHOTO_TABLE} (event_id)",
+        f"CREATE INDEX IF NOT EXISTS work_event_photo_created_at ON {PHOTO_TABLE} (created_at)",
         # The latest version of each app event, so the app shows a save at once, before the sync catches up.
         f"""
         CREATE OR REPLACE VIEW app.work_event_latest AS

@@ -112,6 +112,16 @@ def statements(catalog: str) -> list[str]:
           source STRING NOT NULL COMMENT 'form, voice or replay'
         ) COMMENT 'Work events saved in the field app, one row per version'
         """,
+        # Append-only, one row per photo. Kept apart from app_work_event so the pipeline's stream isn't disturbed.
+        f"""
+        CREATE TABLE IF NOT EXISTS {c}.bronze.app_work_event_photo (
+          photo_id STRING NOT NULL,
+          event_id STRING NOT NULL,
+          volume_path STRING NOT NULL,
+          tags ARRAY<STRING> NOT NULL COMMENT 'Defect tags the Crew Member kept',
+          created_at TIMESTAMP NOT NULL
+        ) COMMENT 'Photos attached to Work Events in the field app, in the bronze photos volume'
+        """,
     ]
 
 

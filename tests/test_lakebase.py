@@ -34,3 +34,12 @@ def test_every_synced_table_is_declared_in_the_bundle():
     for table in lakebase_common.SYNCED_TABLES:
         assert f"${{var.catalog}}.lakebase.{table}" in bundle
         assert f"${{var.catalog}}.serving.{table}" in bundle
+
+
+def test_app_photos_carry_exactly_the_bronze_photo_columns():
+    ddl = next(s for s in setup.statements("c") if "bronze.app_work_event_photo (" in s)
+    body = ddl[ddl.index("(") + 1 : ddl.rindex(")")]
+    bronze = [line.split()[0] for line in body.strip().splitlines() if line.strip()]
+    app = next(s for s in pg_setup.statements() if f"{lakebase_common.PHOTO_TABLE} (" in s)
+    assert list(lakebase_common.PHOTO_COLUMNS) == bronze
+    assert set(bronze) <= set(re.findall(r"^\s+([a-z_]+) ", app, re.MULTILINE))

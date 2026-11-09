@@ -8,6 +8,7 @@ ENDPOINT = "primary"
 DATABASE = "fieldapp"
 SYNCED_SCHEMA = "lakebase"
 APP_TABLE = "app.work_event_version"
+PHOTO_TABLE = "app.work_event_photo"
 SYNCED_TABLES = ("transformer", "pole", "line_span", "work_event", "feeder_summary", "network_owner")
 SOURCES = ("form", "voice", "replay")
 # The columns a saved version carries, in bronze.app_work_event order.
@@ -32,6 +33,10 @@ EVENT_COLUMNS = (
     "notes",
     "source",
 )
+
+
+# The columns a photo carries, in bronze.app_work_event_photo order.
+PHOTO_COLUMNS = ("photo_id", "event_id", "volume_path", "tags", "created_at")
 
 
 @dataclass(frozen=True)

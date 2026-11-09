@@ -486,3 +486,132 @@ def test_map_responses_are_compressed_for_the_planners_browser(client):
     response = client.get("/api/map", params={"zoom": 17, **BAYCOAST_BOX}, headers={"Accept-Encoding": "gzip"})
 
     assert response.headers["content-encoding"] == "gzip"
+
+
+class FakeVision:
+    """Stands in for the vision model endpoint: canned replies, or a failure such as a timeout."""
+
+    def __init__(self, reply='{"tags": []}', error=None):
+        self.reply = reply
+        self.error = error
+        self.images = []
+
+    def chat(self, messages):
+        self.images += [part["image_url"]["url"] for message in messages if isinstance(message["content"], list)
+                        for part in message["content"] if part["type"] == "image_url"]
+        if self.error:
+            raise self.error
+        return self.reply
+
+
+class FakeVolume:
+    """Stands in for the bronze photos volume."""
+
+    def __init__(self):
+        self.files = {}
+
+    def upload(self, key, data):
+        path = f"/Volumes/test/bronze/photos/{key}"
+        self.files[path] = data
+        return path
+
+
+def photo_client(store, vision=None, volume=None):
+    return TestClient(create_app(store=store, write_back=WriteBack(FakeJobs(), job_id=1), today=lambda: TODAY,
+                                 vision=vision or FakeVision(), photo_volume=volume or FakeVolume()))
+
+
+def tiny_jpeg() -> bytes:
+    """The smallest JPEG markers around a few bytes; the fakes never decode it."""
+    return b"\xff\xd8\xff\xe0" + bytes(range(32)) + b"\xff\xd9"
+
+
+def suggest(client):
+    return client.post("/api/photo-tags", files={"photo": ("pole.jpg", tiny_jpeg(), "image/jpeg")})
+
+
+def test_a_photo_gets_the_defect_tags_the_model_sees_from_the_fixed_list(store):
+    vision = FakeVision('{"tags": ["oil_leak", "corrosion", "rust_monster"]}')
+
+    response = suggest(photo_client(store, vision))
+
+    assert response.status_code == 200
+    assert response.json() == {"tags": ["oil_leak", "corrosion"], "tagging": "ok"}
+    assert vision.images[0].startswith("data:image/jpeg;base64,")
+
+
+@pytest.mark.parametrize("vision", [
+    FakeVision("I can see a transformer on a pole."),
+    FakeVision('{"tags": "oil_leak"}'),
+    FakeVision(error=TimeoutError("vision endpoint timed out")),
+], ids=["not json", "tags not a list", "timeout"])
+def test_a_photo_the_model_cannot_tag_comes_back_untagged_rather_than_failing(store, vision):
+    response = suggest(photo_client(store, vision))
+
+    assert response.status_code == 200
+    assert response.json() == {"tags": [], "tagging": "failed"}
+
+
+def attach(client, event_id, tags):
+    return client.post(f"/api/work-events/{event_id}/photos", data={"tags": tags},
+                       files={"photo": ("pole.jpg", tiny_jpeg(), "image/jpeg")})
+
+
+def test_a_photo_is_kept_with_its_work_event_and_only_the_tags_the_crew_member_kept(store):
+    volume = FakeVolume()
+    client = photo_client(store, FakeVision('{"tags": ["oil_leak", "corrosion"]}'), volume)
+    event_id = client.post("/api/work-events", json=inspection()).json()["event_id"]
+    suggested = suggest(client).json()["tags"]
+
+    response = attach(client, event_id, [tag for tag in suggested if tag != "corrosion"])
+
+    assert response.status_code == 201
+    photos = client.get(f"/api/work-events/{event_id}/photos").json()
+    assert [(p["photo_id"], p["event_id"], p["tags"]) for p in photos] == [
+        (response.json()["photo_id"], event_id, ["oil_leak"])]
+    assert photos[0]["volume_path"].startswith(f"/Volumes/test/bronze/photos/{event_id}/")
+    assert volume.files == {photos[0]["volume_path"]: tiny_jpeg()}
+
+
+def test_when_tagging_fails_the_work_event_and_its_photo_still_save_untagged(store):
+    client = photo_client(store, FakeVision(error=TimeoutError("vision endpoint timed out")))
+
+    assert suggest(client).json()["tagging"] == "failed"
+    saved = client.post("/api/work-events", json=inspection())
+    attached = attach(client, saved.json()["event_id"], [])
+
+    assert (saved.status_code, attached.status_code) == (201, 201)
+    assert [p["tags"] for p in client.get(f"/api/work-events/{saved.json()['event_id']}/photos").json()] == [[]]
+
+
+def test_a_photo_with_a_tag_off_the_fixed_list_is_refused_and_nothing_is_kept(store):
+    volume = FakeVolume()
+    client = photo_client(store, volume=volume)
+    event_id = client.post("/api/work-events", json=inspection()).json()["event_id"]
+
+    response = attach(client, event_id, ["oil_leak", "rust_monster"])
+
+    assert response.status_code == 422
+    assert client.get(f"/api/work-events/{event_id}/photos").json() == []
+    assert volume.files == {}
+
+
+def test_a_photo_for_an_unknown_work_event_is_refused(store):
+    volume = FakeVolume()
+
+    response = attach(photo_client(store, volume=volume), "00000000-0000-0000-0000-000000000000", [])
+
+    assert response.status_code == 404
+    assert volume.files == {}
+
+
+def test_attaching_a_photo_sends_it_to_bronze_on_the_write_back_run_the_save_queued(store):
+    jobs = FakeJobs()
+    client = TestClient(create_app(store=store, write_back=WriteBack(jobs, job_id=1), vision=FakeVision(),
+                                   photo_volume=FakeVolume()))
+    event_id = client.post("/api/work-events", json=inspection()).json()["event_id"]
+
+    response = attach(client, event_id, ["oil_leak"])
+
+    assert response.json()["write_back"] == "already_queued"
+    assert jobs.started == 1

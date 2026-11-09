@@ -7,12 +7,13 @@ import uuid
 from typing import Literal
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from field_app.assets import asset_detail, summary
+from field_app.photos import DEFECT_TAGS, photo_key, suggest_tags
 from field_app.network_map import ASSET_TYPES, REPLACE_STATUSES, ROW_CAP, Viewport, viewport_features
 from field_app.work_events import EVENT_TYPES, FAILURE_MODES, WorkEventIn, new_version, problem
 
@@ -20,7 +21,7 @@ STATIC = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
 
 
-def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP) -> FastAPI:
+def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, vision=None, photo_volume=None) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
     # A close-in map view is thousands of features, which compress about tenfold (Q35's 2 seconds).
     app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -80,6 +81,27 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP) -> F
     @app.get("/api/work-events/{event_id}/versions")
     def work_event_versions(event_id: uuid.UUID) -> list[dict]:
         return [row | {"event_id": str(row["event_id"])} for row in store.versions(str(event_id))]
+
+    # Tags are only suggestions, shown before the save; a failure leaves the photo untagged (story 50).
+    @app.post("/api/photo-tags")
+    def photo_tags(photo: UploadFile) -> dict:
+        tags = suggest_tags(vision, photo.file.read(), photo.content_type)
+        return {"tags": tags or [], "tagging": "failed" if tags is None else "ok"}
+
+    # Attached after the save, so a photo that fails to upload never loses the record. The tags are the ones kept.
+    @app.post("/api/work-events/{event_id}/photos", status_code=201)
+    def attach_photo(event_id: uuid.UUID, photo: UploadFile, tags: list[Literal[DEFECT_TAGS]] = Form(default=[])) -> dict:
+        if not store.versions(str(event_id)):
+            raise HTTPException(404, f"No Work Event {event_id}")
+        photo_id = str(uuid.uuid4())
+        path = photo_volume.upload(photo_key(str(event_id), photo_id, photo.content_type), photo.file.read())
+        saved = store.insert_photo(photo_id, str(event_id), path, tags)
+        return {"photo_id": photo_id, "tags": tags, "created_at": saved["created_at"].isoformat(),
+                "write_back": start_write_back()}
+
+    @app.get("/api/work-events/{event_id}/photos")
+    def work_event_photos(event_id: uuid.UUID) -> list[dict]:
+        return store.photos(str(event_id))
 
     @app.get("/api/transformers")
     def search(q: str) -> list[dict]:

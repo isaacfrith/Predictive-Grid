@@ -410,6 +410,6 @@ A two-axis review (standards and spec) of everything built through Phase 5, on 2
 | Synced table and database bundle resources work on Free Edition | Phase 5: proven | |
 | Compute quota handles 10,000 units | Phase 2 | Go back to the user before cutting further |
 | Bad batch and retrain shift are visible enough | Phases 2–5: proven, with the Q4 check after the replay | |
-| `llama-4-maverick` handles extraction and photo tags | Phase 6 | Go back to the user about photo tagging |
+| `llama-4-maverick` handles extraction and photo tags | Phase 6: photo tags kept by the user, 2026-11-09, after 14 Commons photos found 6 of 7 defects with 2 invented tags; extraction on hold | Go back to the user about photo tagging |
 | Voice works reliably on the iPhone | Phase 6: transcript accurate on the device test, 2026-11-09 | Typed notes, with voice optional |
 | Open sharing is allowed | Phase 7 | Keep the SQL and mark the check unmet |

@@ -283,6 +283,13 @@ async function logWork(id, eventId) {
         <div id="voice-status" class="hint"></div>
       </div>
       <div class="card stack">
+        <label class="field" for="photo-input">Photos</label>
+        <ul id="photos" class="rows photos"></ul>
+        <label class="button secondary wide" for="photo-input">Add photo</label>
+        <input id="photo-input" type="file" accept="image/*" multiple hidden>
+        ${eventId ? '<div id="photos-before" class="hint"></div>' : ""}
+      </div>
+      <div class="card stack">
         ${segmented("event_type", "Work Event", options.event_types.map((v) => [v, EVENT_LABEL[v] || words(v)]), was.event_type)}
         <div><label class="field" for="event_ts">When</label>
           <input id="event_ts" name="event_ts" type="datetime-local" required
@@ -318,6 +325,13 @@ async function logWork(id, eventId) {
   const notes = document.getElementById("notes");
   let source = was.source === "voice" ? "voice" : "form";
   attachVoice(document.getElementById("talk"), notes, document.getElementById("voice-status"), () => { source = "voice"; });
+  const photosToSave = attachPhotos(document.getElementById("photo-input"), document.getElementById("photos"));
+  if (eventId) {
+    api(`/api/work-events/${encodeURIComponent(eventId)}/photos`).then((before) => {
+      if (before.length) document.getElementById("photos-before").textContent =
+        `${before.length} photo${before.length === 1 ? " is" : "s are"} already attached. Photos you add here join them.`;
+    }).catch(() => {});
+  }
 
   // A failure mode only on a Fault (required, unknown allowed) or a Replacement (optional, Q19).
   const showFailureFields = () => {
@@ -359,7 +373,9 @@ async function logWork(id, eventId) {
     try {
       const saved = await api(eventId ? `/api/work-events/${encodeURIComponent(eventId)}` : "/api/work-events",
         { method: eventId ? "PUT" : "POST", body: JSON.stringify(body) });
-      showSaved(t, saved);
+      const photos = photosToSave();
+      if (photos.length) save.textContent = `Saved. Attaching ${photos.length} photo${photos.length === 1 ? "" : "s"}…`;
+      showSaved(t, saved, photos, await uploadPhotos(saved.event_id, photos));
     } catch (error) {
       problem.textContent = error instanceof ApiError ? `Not saved: ${error.message}` : "Not saved: no connection.";
       problem.hidden = false;
@@ -369,7 +385,8 @@ async function logWork(id, eventId) {
   });
 }
 
-function showSaved(t, saved) {
+function showSaved(t, saved, photos = [], photosFailed = []) {
+  const attached = photos.length - photosFailed.length;
   show(`
     <div class="card stack">
       <h1>Saved</h1>
@@ -377,9 +394,103 @@ function showSaved(t, saved) {
         not yet processed until the next refresh.</p>
       ${saved.replaced_with_transformer_id ? `<p style="margin:0">The new unit is
         <strong>${esc(saved.replaced_with_transformer_id)}</strong>.</p>` : ""}
+      ${attached ? `<p style="margin:0">${attached} photo${attached === 1 ? "" : "s"} attached.</p>` : ""}
+      ${photosFailed.length ? `<p class="error" style="margin:0">${photosFailed.length} photo${photosFailed.length === 1
+        ? "" : "s"} didn't upload. The Work Event is saved.</p>
+        <button id="retry-photos" class="secondary wide">Try the photos again</button>` : ""}
       <p class="hint" style="margin:0">${esc(WRITE_BACK[saved.write_back] || saved.write_back)}</p>
       <a class="button wide" href="#/t/${encodeURIComponent(t.transformer_id)}">Back to ${esc(t.transformer_id)}</a>
     </div>`);
+  document.getElementById("retry-photos")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    event.target.textContent = "Attaching…";
+    const stillFailed = await uploadPhotos(saved.event_id, photosFailed);
+    showSaved(t, saved, photos, stillFailed);
+  });
+}
+
+// ---- Photos ---------------------------------------------------------------------------------------------------
+
+const PHOTO_EDGE = 1600;  // Enough to see a defect, small enough to upload from the field.
+
+// A JPEG no larger than PHOTO_EDGE on its long side. Safari decodes HEIC, so iPhone photos come out as JPEG too.
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+}
+
+async function postPhoto(path, blob, tags = []) {
+  const body = new FormData();
+  body.append("photo", blob, "photo.jpg");
+  tags.forEach((tag) => body.append("tags", tag));
+  const response = await fetch(path, { method: "POST", body });
+  if (!response.ok) throw new ApiError(`Request failed (${response.status})`);
+  return response.json();
+}
+
+// Photos picked on Log Work. Each is checked for defects at once; the tags are suggestions to remove (story 49).
+function attachPhotos(input, list) {
+  const photos = [];
+  const render = () => {
+    list.innerHTML = photos.map((photo, i) => `
+      <li class="photo">
+        <img src="${photo.url}" alt="Photo ${i + 1}">
+        <div class="stack">
+          <div class="chips start">${photo.tags.map((tag) => `
+            <button type="button" class="chip tag" data-photo="${i}" data-tag="${esc(tag)}"
+              aria-label="Remove ${esc(words(tag))}">${esc(words(tag))} ×</button>`).join("")}</div>
+          <div class="hint">${photo.status === "checking" ? "Checking for defects… Saving now attaches it untagged."
+            : photo.status === "failed" ? "Couldn't suggest defects. The photo still saves."
+            : photo.tags.length ? "Suggested defects. Tap one that's wrong to remove it."
+            : "No defects suggested."}</div>
+          <button type="button" class="link" data-remove="${i}">Remove photo</button>
+        </div>
+      </li>`).join("");
+  };
+  list.addEventListener("click", (event) => {
+    const { photo, tag, remove } = event.target.dataset;
+    if (tag) photos[photo].tags = photos[photo].tags.filter((t) => t !== tag);
+    if (remove) URL.revokeObjectURL(photos.splice(remove, 1)[0].url);
+    render();
+  });
+  input.addEventListener("change", async () => {
+    for (const file of input.files) {
+      const photo = { tags: [], status: "checking" };
+      try {
+        photo.blob = await shrink(file);
+      } catch {
+        photo.blob = file;  // Couldn't decode it here; send it as taken.
+      }
+      photo.url = URL.createObjectURL(photo.blob);
+      photos.push(photo);
+      render();
+      postPhoto("/api/photo-tags", photo.blob)
+        .then((result) => { photo.tags = result.tags; photo.status = result.tagging; })
+        .catch(() => { photo.status = "failed"; })
+        .finally(render);
+    }
+    input.value = "";
+  });
+  // Tags still being checked haven't been seen by the Crew Member, so those photos go untagged.
+  return () => photos.map((photo) => ({ blob: photo.blob, tags: photo.status === "checking" ? [] : photo.tags }));
+}
+
+// Each photo after the save, so a photo problem never loses the record (story 50).
+async function uploadPhotos(eventId, photos) {
+  const failed = [];
+  for (const photo of photos) {
+    try {
+      await postPhoto(`/api/work-events/${encodeURIComponent(eventId)}/photos`, photo.blob, photo.tags);
+    } catch {
+      failed.push(photo);
+    }
+  }
+  return failed;
 }
 
 // ---- Routes ---------------------------------------------------------------------------------------------------
