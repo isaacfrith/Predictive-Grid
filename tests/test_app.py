@@ -49,6 +49,27 @@ SYNCED = [
          ('T-000006', 'baycoast', 'F-03', 'P-000006', -38.160, 144.370, 100, 3, 'Halden & Reed', '2015-05-01',
           'natural_ester', true, 'in_service', 1, '2025-01-01', '2025-01-01', 0.01, 400, 'low', '[]', '5',
           '2026-11-08', 'ok')""",
+    """CREATE TABLE lakebase.pole (
+         pole_id TEXT PRIMARY KEY, osm_id BIGINT, lat DOUBLE PRECISION, lon DOUBLE PRECISION, network_owner TEXT,
+         feeder_id TEXT, install_year INT, condition_score DOUBLE PRECISION, replace_status TEXT, status_reason TEXT,
+         transformer_id TEXT)""",
+    """INSERT INTO lakebase.pole VALUES
+         ('P-000001', 101, -38.150, 144.360, 'baycoast', 'F-01', 1985, 0.5, 'ok', '41 years old', 'T-000001'),
+         ('P-000002', 102, -38.300, 144.700, 'peninsula', 'F-02', 1960, 0.9, 'replace', '66 years old, 1 km from the coast',
+          'T-000003'),
+         ('P-000004', 104, -38.151, 144.361, 'baycoast', 'F-01', 1975, 0.7, 'monitor', '51 years old', 'T-000004'),
+         ('P-000005', 105, -38.400, 144.800, 'peninsula', 'F-02', 1999, 0.2, 'ok', '27 years old', 'T-000005'),
+         ('P-000006', 106, -38.160, 144.370, 'baycoast', 'F-03', 2010, 0.1, 'ok', '16 years old', 'T-000006'),
+         ('P-000009', 109, -37.000, 146.000, 'baycoast', 'F-03', 2010, 0.1, 'ok', '16 years old', NULL)""",
+    """CREATE TABLE lakebase.line_span (
+         span_id TEXT PRIMARY KEY, feeder_id TEXT, network_owner TEXT, from_pole_id TEXT, to_pole_id TEXT,
+         length_m DOUBLE PRECISION, wkt TEXT, install_year INT, condition_score DOUBLE PRECISION, replace_status TEXT,
+         status_reason TEXT)""",
+    """INSERT INTO lakebase.line_span VALUES
+         ('S-000001', 'F-01', 'baycoast', 'P-000001', 'P-000004', 141.6,
+          'LINESTRING (144.36 -38.15, 144.3605 -38.1505, 144.361 -38.151)', 1975, 0.7, 'monitor', '51 years old'),
+         ('S-000002', 'F-02', 'peninsula', 'P-000002', 'P-000005', 14000,
+          'LINESTRING (144.7 -38.3, 144.8 -38.4)', 1960, 0.9, 'replace', '66 years old')""",
     """CREATE TABLE lakebase.work_event (
          event_id TEXT PRIMARY KEY, transformer_id TEXT, network_owner TEXT, pole_id TEXT, event_ts TIMESTAMPTZ,
          entered_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, event_type TEXT, crew_id TEXT, oil_leak BOOLEAN,
@@ -99,7 +120,7 @@ def database():
 def store(database):
     with psycopg.connect(database, autocommit=True) as connection:
         connection.execute("DROP SCHEMA IF EXISTS app CASCADE; DROP SCHEMA IF EXISTS lakebase CASCADE")
-        for statement in pg_setup.statements() + SYNCED:
+        for statement in pg_setup.statements() + SYNCED + pg_setup.map_index_statements():
             connection.execute(statement)
     return PostgresStore(lambda: psycopg.connect(database))
 
@@ -376,3 +397,86 @@ def test_the_field_screens_are_served_under_the_predictive_grid_name():
 
     assert page.status_code == 200 and "<title>Predictive Grid</title>" in page.text
     assert script.status_code == 200 and "webkitSpeechRecognition" in script.text
+
+
+BAYCOAST_BOX = {"west": 144.35, "south": -38.17, "east": 144.38, "north": -38.14}
+
+
+def features(client, **params):
+    return client.get("/api/map", params=params).json()["features"]
+
+
+def kinds_and_ids(found):
+    return sorted((f["properties"]["kind"], f["properties"]["id"]) for f in found)
+
+
+def test_the_map_at_mid_zoom_shows_poles_and_transformers_in_view_and_nothing_outside(client):
+    found = features(client, zoom=15, **BAYCOAST_BOX)
+
+    assert kinds_and_ids(found) == [
+        ("pole", "P-000001"), ("pole", "P-000004"), ("pole", "P-000006"),
+        ("transformer", "T-000001"), ("transformer", "T-000004"), ("transformer", "T-000006"),
+    ]
+    pole = next(f for f in found if f["properties"]["id"] == "P-000004")
+    assert pole["geometry"] == {"type": "Point", "coordinates": [144.361, -38.151]}
+    assert pole["properties"]["replace_status"] == "monitor"
+    assert pole["properties"]["status_reason"] == "51 years old"
+
+
+def test_close_in_the_map_adds_spans_in_view_drawn_from_their_stored_line(client):
+    spans = [f for f in features(client, zoom=17, **BAYCOAST_BOX) if f["properties"]["kind"] == "span"]
+
+    assert [s["properties"]["id"] for s in spans] == ["S-000001"]
+    assert spans[0]["geometry"] == {"type": "LineString",
+                                    "coordinates": [[144.36, -38.15], [144.3605, -38.1505], [144.361, -38.151]]}
+    assert spans[0]["properties"]["status_reason"] == "51 years old"
+
+
+# At zoom 6 a cluster is 1.4 degrees across, so the whole Study Area seed falls in one cell.
+STUDY_AREA = {"west": 144.0, "south": -38.6, "east": 145.0, "north": -37.9, "zoom": 6}
+
+
+def test_zoomed_out_the_map_clusters_assets_in_view_under_their_worst_replace_status(client):
+    response = client.get("/api/map", params=STUDY_AREA).json()
+
+    # 5 Transformers (not the decommissioned one), 5 Poles and 2 Spans; P-000009 is outside the box.
+    assert response["mode"] == "clusters"
+    assert [(f["properties"]["count"], f["properties"]["replace_status"]) for f in response["features"]] == [(12, "replace")]
+
+
+@pytest.mark.parametrize(("filters", "expected"), [
+    ({"replace_status": "ok"}, [(4, "ok")]),
+    ({"replace_status": ["ok", "monitor"]}, [(8, "monitor")]),
+    ({"network_owner": "baycoast", "asset_type": "pole"}, [(3, "monitor")]),
+])
+def test_cluster_filters_by_replace_status_network_owner_and_asset_type(client, filters, expected):
+    found = client.get("/api/map", params=STUDY_AREA | filters).json()["features"]
+
+    assert [(f["properties"]["count"], f["properties"]["replace_status"]) for f in found] == expected
+
+
+def test_asset_filters_apply_close_in(client):
+    found = features(client, zoom=17, network_owner="baycoast", replace_status="monitor", **BAYCOAST_BOX)
+
+    assert kinds_and_ids(found) == [("pole", "P-000004"), ("span", "S-000001"), ("transformer", "T-000004")]
+
+
+def test_the_map_caps_the_rows_it_returns_and_says_so(store):
+    client = TestClient(create_app(store=store, write_back=None, map_row_cap=4))
+
+    response = client.get("/api/map", params={"zoom": 17, **BAYCOAST_BOX}).json()
+
+    assert response["truncated"] is True
+    assert kinds_and_ids(response["features"]) == [
+        ("pole", "P-000001"), ("transformer", "T-000001"), ("transformer", "T-000004"), ("transformer", "T-000006")]
+
+
+def test_the_map_opens_on_the_extent_of_the_poles(client):
+    assert client.get("/api/map/extent").json() == {"west": 144.36, "south": -38.4, "east": 146.0, "north": -37.0}
+
+
+def test_the_network_map_page_is_served_with_its_synthetic_data_banner():
+    page = TestClient(create_app(store=None, write_back=None)).get("/map")
+
+    assert page.status_code == 200
+    assert "Real public pole locations (OSM). Network, status and risk are synthetic." in page.text

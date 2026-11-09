@@ -8,7 +8,8 @@ import time
 
 from databricks.sdk import WorkspaceClient
 
-from lakebase_common import SYNCED_SCHEMA, SYNCED_TABLES, parse_args
+from lakebase_common import SYNCED_SCHEMA, SYNCED_TABLES, connect, parse_args
+from pg_setup import map_index_statements
 
 POLL_SECONDS = 15
 TIMEOUT_SECONDS = 30 * 60
@@ -32,6 +33,10 @@ def main() -> None:
         print(f"{table}: {state} in {time.monotonic() - started:.0f}s")
         if state != "COMPLETED":
             raise RuntimeError(f"Sync of {table} ended {state}")
+    with connect(args.project, workspace) as connection:
+        for statement in map_index_statements():
+            connection.execute(statement)
+    print("Map indexes ready")
 
 
 if __name__ == "__main__":

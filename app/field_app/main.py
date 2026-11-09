@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import os
 import uuid
+from typing import Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -11,13 +12,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from field_app.assets import asset_detail, summary
+from field_app.network_map import ASSET_TYPES, REPLACE_STATUSES, ROW_CAP, Viewport, viewport_features
 from field_app.work_events import EVENT_TYPES, FAILURE_MODES, WorkEventIn, new_version, problem
 
 STATIC = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
 
 
-def create_app(store, write_back, today=dt.date.today) -> FastAPI:
+def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
 
     @app.get("/api/health")
@@ -29,6 +31,10 @@ def create_app(store, write_back, today=dt.date.today) -> FastAPI:
     @app.get("/")
     def field_screens() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/map")
+    def network_map_page() -> FileResponse:
+        return FileResponse(STATIC / "map.html")
 
     # Q23: voice is checked on the iPhone before anything is built on it.
     @app.get("/voice-check")
@@ -94,6 +100,21 @@ def create_app(store, write_back, today=dt.date.today) -> FastAPI:
     def form_options() -> dict:
         return {"event_types": EVENT_TYPES, "failure_modes": FAILURE_MODES,
                 "crews": store.crews(), "manufacturers": store.manufacturers()}
+
+    @app.get("/api/map/extent")
+    def network_map_extent() -> dict:
+        return store.map_extent()
+
+    # The app serves every Network Owner (ADR 0002); the owner filter is a convenience, not access control.
+    @app.get("/api/map")
+    def network_map(
+        west: float, south: float, east: float, north: float, zoom: int = Query(ge=0, le=22),
+        network_owner: str | None = None,
+        replace_status: list[Literal[REPLACE_STATUSES]] = Query(default=[]),
+        asset_type: list[Literal[ASSET_TYPES]] = Query(default=list(ASSET_TYPES)),
+    ) -> dict:
+        viewport = Viewport(west, south, east, north, zoom, network_owner, tuple(replace_status), tuple(asset_type))
+        return viewport_features(store, viewport, map_row_cap)
 
     @app.get("/api/transformers/{transformer_id}")
     def transformer_detail(transformer_id: str) -> dict:

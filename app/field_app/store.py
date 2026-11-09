@@ -17,6 +17,29 @@ HISTORY_COLUMNS = (
     "notes", "source",
 )
 
+# Each map asset type: its columns for the card, its tables, where it sits, and which rows are drawn.
+# A Span sits at its from-Pole for clustering, and is in view if either end is.
+MAP_ASSETS = {
+    "transformer": (
+        "'transformer' AS kind, transformer_id AS id, lat, lon, network_owner, feeder_id, pole_id, status, "
+        "replace_status, risk_band, risk_rank, manufacturer, install_date",
+        "lakebase.transformer a", "a.lat", "a.lon", "a.status != 'decommissioned'",
+    ),
+    "pole": (
+        "'pole' AS kind, pole_id AS id, lat, lon, network_owner, feeder_id, transformer_id, install_year, "
+        "replace_status, status_reason",
+        "lakebase.pole a", "a.lat", "a.lon", "true",
+    ),
+    "span": (
+        "'span' AS kind, span_id AS id, wkt, a.network_owner, a.feeder_id, from_pole_id, to_pole_id, length_m, "
+        "a.install_year, a.replace_status, a.status_reason",
+        "lakebase.line_span a JOIN lakebase.pole f ON f.pole_id = a.from_pole_id "
+        "JOIN lakebase.pole t ON t.pole_id = a.to_pole_id",
+        "f.lat", "f.lon", "true",
+    ),
+}
+IN_BOX = "{lat} BETWEEN %(south)s AND %(north)s AND {lon} BETWEEN %(west)s AND %(east)s"
+
 
 class PostgresStore:
     def __init__(self, connect: Callable[[], Any]):
@@ -88,6 +111,53 @@ class PostgresStore:
     def manufacturers(self) -> list[str]:
         return [row["manufacturer"] for row in self._query(
             "SELECT DISTINCT manufacturer FROM lakebase.transformer WHERE manufacturer IS NOT NULL ORDER BY manufacturer")]
+
+    def map_extent(self) -> dict:
+        return self._query("SELECT min(lon) AS west, min(lat) AS south, max(lon) AS east, max(lat) AS north "
+                           "FROM lakebase.pole")[0]
+
+    def map_assets(self, asset_type: str, viewport, limit: int) -> list[dict]:
+        columns, tables, lat, lon, condition = MAP_ASSETS[asset_type]
+        in_view = IN_BOX.format(lat=lat, lon=lon)
+        if asset_type == "span":
+            in_view = f"(({in_view}) OR ({IN_BOX.format(lat='t.lat', lon='t.lon')}))"
+        return self._query(
+            f"SELECT {columns} FROM {tables} WHERE {condition} AND {in_view} AND {self._map_filters()} "
+            "ORDER BY id LIMIT %(limit)s",
+            self._map_params(viewport) | {"limit": limit},
+        )
+
+    def map_clusters(self, viewport) -> list[dict]:
+        """Grid cells with a count, a centre and the worst Replace Status inside (0 ok, 1 monitor, 2 replace)."""
+        located = " UNION ALL ".join(
+            f"SELECT {lat} AS lat, {lon} AS lon, a.replace_status FROM {tables} "
+            f"WHERE {condition} AND {IN_BOX.format(lat=lat, lon=lon)} AND {self._map_filters()}"
+            for asset_type, (_, tables, lat, lon, condition) in MAP_ASSETS.items()
+            if asset_type in viewport.asset_types
+        )
+        if not located:
+            return []
+        return self._query(
+            f"""
+            SELECT floor(lon / %(cell)s)::int AS x, floor(lat / %(cell)s)::int AS y, count(*) AS count,
+                   avg(lat) AS lat, avg(lon) AS lon,
+                   max(CASE replace_status WHEN 'replace' THEN 2 WHEN 'monitor' THEN 1 ELSE 0 END) AS worst
+            FROM ({located}) located
+            GROUP BY 1, 2
+            ORDER BY 1, 2
+            """,
+            self._map_params(viewport) | {"cell": viewport.cluster_degrees},
+        )
+
+    @staticmethod
+    def _map_filters() -> str:
+        return ("(%(owner)s::text IS NULL OR a.network_owner = %(owner)s) "
+                "AND (cardinality(%(statuses)s::text[]) = 0 OR a.replace_status = ANY(%(statuses)s::text[]))")
+
+    @staticmethod
+    def _map_params(viewport) -> dict:
+        return {"south": viewport.south, "north": viewport.north, "west": viewport.west, "east": viewport.east,
+                "owner": viewport.network_owner, "statuses": list(viewport.replace_statuses)}
 
     def asset(self, transformer_id: str) -> dict | None:
         """A Transformer with its Network Owner's name and the size of the fleet its Risk was ranked in."""

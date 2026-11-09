@@ -23,6 +23,17 @@ def grant_statements(app_client_id: str) -> list[str]:
     ]
 
 
+def map_index_statements() -> list[str]:
+    """Bounding-box indexes for the Network Map on the synced tables (Q35). Indexes are the one change a synced
+    table allows. They run after each sync, since the synced tables don't exist when pg_setup first runs.
+    """
+    return [
+        f"CREATE INDEX IF NOT EXISTS {table}_lat_lon ON {SYNCED_SCHEMA}.{table} (lat, lon)"
+        for table in ("pole", "transformer")
+    ] + [f"CREATE INDEX IF NOT EXISTS line_span_to_pole ON {SYNCED_SCHEMA}.line_span (to_pole_id)",
+         f"CREATE INDEX IF NOT EXISTS line_span_from_pole ON {SYNCED_SCHEMA}.line_span (from_pole_id)"]
+
+
 def schema_statements(sources: str) -> list[str]:
     return [
         "CREATE SCHEMA IF NOT EXISTS app",
