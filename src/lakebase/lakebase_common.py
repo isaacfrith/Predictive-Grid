@@ -38,6 +38,7 @@ EVENT_COLUMNS = (
 class Args:
     catalog: str
     project: str
+    app_client_id: str | None = None
 
     def table(self, name: str) -> str:
         return f"{self.catalog}.{name}"
@@ -47,8 +48,9 @@ def parse_args() -> Args:
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--project", required=True)
+    parser.add_argument("--app-client-id", help="The field app's service principal, granted access by pg_setup")
     parsed = parser.parse_args()
-    return Args(parsed.catalog, parsed.project)
+    return Args(parsed.catalog, parsed.project, parsed.app_client_id)
 
 
 def connect(project: str, workspace=None):

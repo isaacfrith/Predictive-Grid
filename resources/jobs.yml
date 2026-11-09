@@ -169,11 +169,13 @@ resources:
           environment_key: lakebase
           spark_python_task:
             python_file: ../src/lakebase/pg_setup.py
-            parameters: &lakebase_args
+            parameters:
               - --catalog
               - ${var.catalog}
               - --project
               - ${var.lakebase_project}
+              - --app-client-id
+              - ${resources.apps.field_app.service_principal_client_id}
         - task_key: setup
           environment_key: default
           spark_python_task:
@@ -199,7 +201,11 @@ resources:
             - task_key: checks
           spark_python_task:
             python_file: ../src/lakebase/sync.py
-            parameters: *lakebase_args
+            parameters: &lakebase_args
+              - --catalog
+              - ${var.catalog}
+              - --project
+              - ${var.lakebase_project}
 
     ml_train:
       name: predictive-grid ml_train

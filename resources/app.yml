@@ -1,0 +1,23 @@
+resources:
+  apps:
+    field_app:
+      name: predictive-grid
+      description: Predictive Grid field app. Network, status and risk are synthetic.
+      source_code_path: ../app
+      config:
+        command: ["python", "-m", "field_app.main"]
+        env:
+          - name: LAKEBASE_ENDPOINT
+            value_from: postgres
+          - name: WRITE_BACK_JOB_ID
+            value_from: write-back-job
+      resources:
+        - name: postgres
+          postgres:
+            branch: projects/${var.lakebase_project}/branches/production
+            database: projects/${var.lakebase_project}/branches/production/databases/${resources.postgres_databases.fieldapp.database_id}
+            permission: CAN_CONNECT_AND_CREATE
+        - name: write-back-job
+          job:
+            id: ${resources.jobs.lakebase_to_bronze.id}
+            permission: CAN_MANAGE_RUN

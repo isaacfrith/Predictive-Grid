@@ -4,11 +4,26 @@ The app writes only to schema `app`, one row per saved version of a Work Event (
 `lakebase` schema is read-only, since writing to a synced table breaks its sync.
 """
 
-from lakebase_common import APP_TABLE, SOURCES, connect, parse_args
+from lakebase_common import APP_TABLE, SOURCES, SYNCED_SCHEMA, connect, parse_args
 
 
-def statements() -> list[str]:
+def statements(app_client_id: str | None = None) -> list[str]:
     sources = ", ".join(f"'{source}'" for source in SOURCES)
+    return [*schema_statements(sources), *(grant_statements(app_client_id) if app_client_id else [])]
+
+
+def grant_statements(app_client_id: str) -> list[str]:
+    """The field app reads the synced copies and its own tables, and adds versions. It never updates or deletes."""
+    app = f'"{app_client_id}"'
+    return [
+        f"GRANT USAGE ON SCHEMA {SYNCED_SCHEMA}, app TO {app}",
+        f"GRANT SELECT ON ALL TABLES IN SCHEMA {SYNCED_SCHEMA} TO {app}",
+        f"GRANT SELECT, INSERT ON {APP_TABLE} TO {app}",
+        f"GRANT SELECT ON app.work_event_latest TO {app}",
+    ]
+
+
+def schema_statements(sources: str) -> list[str]:
     return [
         "CREATE SCHEMA IF NOT EXISTS app",
         f"""
@@ -49,7 +64,7 @@ def statements() -> list[str]:
 def main() -> None:
     args = parse_args()
     with connect(args.project) as connection:
-        for statement in statements():
+        for statement in statements(args.app_client_id):
             connection.execute(statement)
     print(f"App objects ready in {args.project}")
 

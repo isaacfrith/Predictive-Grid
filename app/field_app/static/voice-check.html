@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Check</title>
+<style>
+  :root { --bg: #fff; --fg: #1a1a1a; --muted: #666; --accent: #0b6e4f; --bad: #b42318; --line: #ddd; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #eee; --muted: #aaa; --accent: #3ccf91; --bad: #ff6b5e; --line: #333; } }
+  body { margin: 0; padding: 16px; font: 17px/1.4 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  p { color: var(--muted); margin: 0 0 16px; }
+  button { width: 100%; padding: 18px; font-size: 1.1rem; border: 0; border-radius: 12px; background: var(--accent); color: #fff; }
+  button.listening { background: var(--bad); }
+  textarea { width: 100%; box-sizing: border-box; min-height: 160px; margin-top: 16px; padding: 12px; font: inherit;
+             border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); }
+  #status { margin-top: 12px; color: var(--muted); }
+  #log { margin-top: 12px; font: 13px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Voice check</h1>
+<p>Tap to start, describe a Transformer as you would on site, then tap to stop. The transcript stays editable.</p>
+<button id="toggle">Tap to start</button>
+<textarea id="transcript" placeholder="Transcript appears here"></textarea>
+<div id="status"></div>
+<div id="log"></div>
+<script>
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const button = document.getElementById("toggle");
+  const transcript = document.getElementById("transcript");
+  const status = document.getElementById("status");
+  const log = (line) => { document.getElementById("log").textContent += line + "\n"; };
+  log("User agent: " + navigator.userAgent);
+  log("Standalone (Home Screen): " + (navigator.standalone === true));
+
+  if (!Recognition) {
+    status.textContent = "Voice isn't available in this browser. Type your notes instead.";
+    button.disabled = true;
+  } else {
+    let recognition = null;
+    let committed = "";
+    let started = 0;
+    button.addEventListener("click", () => {
+      if (recognition) { recognition.stop(); return; }
+      recognition = new Recognition();
+      recognition.lang = "en-AU";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      committed = transcript.value ? transcript.value.trim() + " " : "";
+      recognition.onstart = () => { started = Date.now(); button.textContent = "Tap to stop"; button.classList.add("listening"); status.textContent = "Listening"; log("start"); };
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0].transcript;
+          if (event.results[i].isFinal) committed += text.trim() + " "; else interim += text;
+        }
+        transcript.value = (committed + interim).trim();
+      };
+      recognition.onerror = (event) => { log("error: " + event.error); status.textContent = "Voice error: " + event.error; };
+      recognition.onend = () => {
+        log("end after " + ((Date.now() - started) / 1000).toFixed(1) + "s");
+        recognition = null; button.textContent = "Tap to start"; button.classList.remove("listening");
+        status.textContent = "Stopped. Edit the transcript if anything was misheard.";
+      };
+      recognition.start();
+    });
+  }
+</script>
+</body>
+</html>

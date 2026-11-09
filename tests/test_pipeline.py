@@ -41,3 +41,11 @@ def test_setup_creates_the_functions_the_pipeline_calls():
         called |= set(re.findall(r"\$\{catalog\}\.(ref\.\w+)", path.read_text()))
     assert called <= created
     assert called == {"ref.owner_visible", "ref.mask_crew", "ref.work_event_problem"}
+
+
+def test_the_app_checks_work_events_against_the_pipeline_lists():
+    sys.path.insert(0, str(ROOT / "app"))
+    from field_app import work_events
+
+    assert work_events.EVENT_TYPES == setup.EVENT_TYPES
+    assert work_events.FAILURE_MODES == setup.FAILURE_MODES

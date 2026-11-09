@@ -1,0 +1,10 @@
+# Mirrors the config in resources/app.yml, which is what the bundle deploys.
+command:
+  - python
+  - -m
+  - field_app.main
+env:
+  - name: LAKEBASE_ENDPOINT
+    valueFrom: postgres
+  - name: WRITE_BACK_JOB_ID
+    valueFrom: write-back-job

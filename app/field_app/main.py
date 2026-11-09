@@ -1,0 +1,81 @@
+"""The Predictive Grid field app: one process serving the JSON API and the browser screens."""
+
+import datetime as dt
+import logging
+import os
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+from field_app.work_events import WorkEventIn, new_version, problem
+
+STATIC = Path(__file__).parent / "static"
+logger = logging.getLogger(__name__)
+
+
+def create_app(store, write_back) -> FastAPI:
+    app = FastAPI(title="Predictive Grid")
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    # Q23: voice is checked on the iPhone before anything is built on it.
+    @app.get("/voice-check")
+    def voice_check() -> FileResponse:
+        return FileResponse(STATIC / "voice-check.html")
+
+    def save(event: WorkEventIn, transformer_id: str, previous: dict | None = None) -> dict:
+        transformer = store.transformer(transformer_id)
+        if transformer is None:
+            raise HTTPException(404, f"No Transformer {transformer_id}")
+        version = new_version(event, transformer, dt.datetime.now(dt.timezone.utc), previous)
+        if reason := problem(version):
+            raise HTTPException(422, reason)
+        saved = store.insert_version(version)
+        return {"event_id": str(saved["event_id"]), "version_id": saved["version_id"],
+                "updated_at": saved["updated_at"].isoformat(),
+                "replaced_with_transformer_id": version["replaced_with_transformer_id"],
+                "write_back": start_write_back()}
+
+    def start_write_back() -> str:
+        # The version is already in Lakebase, so the next run picks it up even if this start fails.
+        try:
+            return write_back.start()
+        except Exception:
+            logger.exception("Couldn't start lakebase_to_bronze")
+            return "failed"
+
+    @app.post("/api/work-events", status_code=201)
+    def save_work_event(event: WorkEventIn) -> dict:
+        return save(event, event.transformer_id)
+
+    # An edit is a new version of the same event; earlier versions stay (ADR 0006).
+    @app.put("/api/work-events/{event_id}")
+    def edit_work_event(event_id: uuid.UUID, event: WorkEventIn) -> dict:
+        versions = store.versions(str(event_id))
+        if not versions:
+            raise HTTPException(404, f"No Work Event {event_id}")
+        return save(event, versions[0]["transformer_id"], previous=versions[-1])
+
+    @app.get("/api/work-events/{event_id}/versions")
+    def work_event_versions(event_id: uuid.UUID) -> list[dict]:
+        return [row | {"event_id": str(row["event_id"])} for row in store.versions(str(event_id))]
+
+    @app.get("/api/transformers/{transformer_id}/app-events")
+    def app_events(transformer_id: str) -> list[dict]:
+        return [row | {"event_id": str(row["event_id"])} for row in store.app_events(transformer_id)]
+
+    return app
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    from field_app.lakebase import production_dependencies
+
+    logging.basicConfig(level=logging.INFO)
+    app = create_app(**production_dependencies())
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("DATABRICKS_APP_PORT", 8000)))
