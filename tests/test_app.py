@@ -88,27 +88,41 @@ TODAY = dt.date(2026, 11, 9)
 
 
 class FakeJobs:
-    """Stands in for the Jobs API, with the run states the write-back job can be in."""
+    """Stands in for the Jobs API, with the run states the jobs can be in. Runs given at the start belong to every job."""
 
     def __init__(self, active_states=(), fail=False):
-        self.active_states = list(active_states)
+        self.runs = [{"run_id": 50 + i, "job_id": None, "state": state, "result": None}
+                     for i, state in enumerate(active_states)]
         self.fail = fail
-        self.started = 0
         self.started_jobs = []
+
+    @property
+    def started(self):
+        return len(self.started_jobs)
+
+    def _run(self, run):
+        return SimpleNamespace(run_id=run["run_id"], job_id=run["job_id"], run_page_url=f"https://runs/{run['run_id']}",
+                               state=SimpleNamespace(life_cycle_state=SimpleNamespace(value=run["state"]),
+                                                     result_state=run["result"] and SimpleNamespace(value=run["result"])))
 
     def list_runs(self, job_id, active_only=False, limit=None):
         if self.fail:
             raise RuntimeError("Jobs API unavailable")
-        runs = [SimpleNamespace(run_id=100 + i, run_page_url=f"https://runs/{100 + i}", state=SimpleNamespace(
-                    life_cycle_state=SimpleNamespace(value=state), result_state=None))
-                for i, state in enumerate(self.active_states)]
-        return runs[::-1][:limit]
+        runs = [run for run in self.runs if run["job_id"] in (job_id, None)
+                and not (active_only and run["state"] == "TERMINATED")]
+        return [self._run(run) for run in runs[::-1][:limit]]
+
+    def get_run(self, run_id):
+        return self._run(next(run for run in self.runs if run["run_id"] == run_id))
 
     def run_now(self, job_id):
-        self.started += 1
         self.started_jobs.append(job_id)
-        self.active_states.append("QUEUED")
-        return SimpleNamespace(run_id=99 + len(self.active_states))
+        self.runs.append({"run_id": 100 + len(self.runs), "job_id": job_id, "state": "QUEUED", "result": None})
+        return SimpleNamespace(run_id=self.runs[-1]["run_id"])
+
+    def finish(self, run_id, result="SUCCESS"):
+        run = next(run for run in self.runs if run["run_id"] == run_id)
+        run["state"], run["result"] = "TERMINATED", result
 
 
 @pytest.fixture(scope="module")
@@ -746,3 +760,32 @@ def test_the_about_page_credits_each_public_source_and_says_the_results_are_synt
                             ("DataVic", "CC BY 4.0"), ("Ausgrid", "No explicit licence")]:
         assert source in page.text and licence in page.text
     assert "tuned above the published evidence" in page.text
+
+
+def bronze(client, run_id):
+    return client.get(f"/api/write-back/{run_id}").json()
+
+
+def test_the_presenter_can_see_a_save_reach_bronze_when_its_write_back_run_finishes(client, jobs):
+    first = client.post("/api/work-events", json=inspection()).json()
+    second = client.post("/api/work-events", json=inspection(notes="a second save, close behind")).json()
+
+    assert first["write_back_run_id"] == second["write_back_run_id"]
+    assert bronze(client, first["write_back_run_id"]) == {"reached_bronze": False, "state": "QUEUED", "result": None}
+    jobs.finish(first["write_back_run_id"])
+    assert bronze(client, first["write_back_run_id"]) == {"reached_bronze": True, "state": "TERMINATED",
+                                                          "result": "SUCCESS"}
+
+
+def test_a_failed_write_back_run_says_the_save_has_not_reached_bronze(client, jobs):
+    run_id = client.post("/api/work-events", json=inspection()).json()["write_back_run_id"]
+    jobs.finish(run_id, result="FAILED")
+
+    assert bronze(client, run_id)["reached_bronze"] is False
+
+
+def test_write_back_status_is_only_given_for_the_write_back_job(store, jobs):
+    retrain_run = jobs.run_now(job_id=2).run_id
+    client = TestClient(create_app(store=store, write_back=WriteBack(jobs, job_id=1)))
+
+    assert client.get(f"/api/write-back/{retrain_run}").status_code == 404

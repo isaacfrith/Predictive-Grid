@@ -398,7 +398,7 @@ function showSaved(t, saved, photos = [], photosFailed = []) {
       ${photosFailed.length ? `<p class="error" style="margin:0">${photosFailed.length} photo${photosFailed.length === 1
         ? "" : "s"} didn't upload. The Work Event is saved.</p>
         <button id="retry-photos" class="secondary wide">Try the photos again</button>` : ""}
-      <p class="hint" style="margin:0">${esc(WRITE_BACK[saved.write_back] || saved.write_back)}</p>
+      <p id="bronze" class="hint" style="margin:0">${esc(WRITE_BACK[saved.write_back] || saved.write_back)}</p>
       <a class="button wide" href="#/t/${encodeURIComponent(t.transformer_id)}">Back to ${esc(t.transformer_id)}</a>
     </div>`);
   document.getElementById("retry-photos")?.addEventListener("click", async (event) => {
@@ -407,6 +407,31 @@ function showSaved(t, saved, photos = [], photosFailed = []) {
     const stillFailed = await uploadPhotos(saved.event_id, photosFailed);
     showSaved(t, saved, photos, stillFailed);
   });
+  if (saved.write_back_run_id) watchBronze(saved.write_back_run_id);
+}
+
+// Story 53: follow the run carrying this save until it has reached bronze, while the Saved screen is showing.
+let bronzeWatch = 0;
+
+function watchBronze(runId) {
+  const watch = ++bronzeWatch;
+  const poll = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    const line = document.getElementById("bronze");
+    if (watch !== bronzeWatch || !line) return;
+    let run;
+    try { run = await api(`/api/write-back/${runId}`); } catch { poll(); return; }
+    if (run.reached_bronze) {
+      line.innerHTML = `${chip("Reached bronze", "ok")} The save is in the lakehouse.`;
+    } else if (["TERMINATED", "INTERNAL_ERROR", "SKIPPED"].includes(run.state)) {
+      line.textContent = "The copy to bronze didn't finish. The save is safe in Lakebase, and the next copy picks it up.";
+    } else {
+      line.textContent = `${run.state === "QUEUED" ? "Copy to bronze queued" : "Copying to bronze now"}. `
+        + "It should arrive within 2 minutes.";
+      poll();
+    }
+  };
+  poll();
 }
 
 // ---- Retrain --------------------------------------------------------------------------------------------------

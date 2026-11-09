@@ -62,16 +62,24 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
         saved = store.insert_version(version)
         return {"event_id": str(saved["event_id"]), "version_id": saved["version_id"],
                 "updated_at": saved["updated_at"].isoformat(),
-                "replaced_with_transformer_id": version["replaced_with_transformer_id"],
-                "write_back": start_write_back()}
+                "replaced_with_transformer_id": version["replaced_with_transformer_id"], **start_write_back()}
 
-    def start_write_back() -> str:
+    def start_write_back() -> dict:
         # The version is already in Lakebase, so the next run picks it up even if this start fails.
         try:
-            return write_back.start()
+            status, run_id = write_back.start()
         except Exception:
             logger.exception("Couldn't start lakebase_to_bronze")
-            return "failed"
+            status, run_id = "failed", None
+        return {"write_back": status, "write_back_run_id": run_id}
+
+    # Story 53: the presenter watches the run that carries a save, until it has reached bronze.
+    @app.get("/api/write-back/{run_id}")
+    def write_back_status(run_id: int) -> dict:
+        status = write_back.status(run_id)
+        if status is None:
+            raise HTTPException(404, f"Run {run_id} isn't a write-back run")
+        return status
 
     @app.post("/api/work-events", status_code=201)
     def save_work_event(event: WorkEventIn) -> dict:
@@ -104,7 +112,7 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
         path = photo_volume.upload(photo_key(str(event_id), photo_id, photo.content_type), photo.file.read())
         saved = store.insert_photo(photo_id, str(event_id), path, tags)
         return {"photo_id": photo_id, "tags": tags, "created_at": saved["created_at"].isoformat(),
-                "write_back": start_write_back()}
+                **start_write_back()}
 
     @app.get("/api/work-events/{event_id}/photos")
     def work_event_photos(event_id: uuid.UUID) -> list[dict]:
