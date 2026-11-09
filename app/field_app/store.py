@@ -81,6 +81,14 @@ class PostgresStore:
             """
         )
 
+    def crews(self) -> list[str]:
+        return [row["crew_id"] for row in self._query(
+            "SELECT DISTINCT crew_id FROM lakebase.work_event WHERE crew_id IS NOT NULL ORDER BY crew_id")]
+
+    def manufacturers(self) -> list[str]:
+        return [row["manufacturer"] for row in self._query(
+            "SELECT DISTINCT manufacturer FROM lakebase.transformer WHERE manufacturer IS NOT NULL ORDER BY manufacturer")]
+
     def asset(self, transformer_id: str) -> dict | None:
         """A Transformer with its Network Owner's name and the size of the fleet its Risk was ranked in."""
         rows = self._query(

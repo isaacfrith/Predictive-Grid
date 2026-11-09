@@ -8,9 +8,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from field_app.assets import asset_detail, summary
-from field_app.work_events import WorkEventIn, new_version, problem
+from field_app.work_events import EVENT_TYPES, FAILURE_MODES, WorkEventIn, new_version, problem
 
 STATIC = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
@@ -22,6 +23,12 @@ def create_app(store, write_back, today=dt.date.today) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/")
+    def field_screens() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
 
     # Q23: voice is checked on the iPhone before anything is built on it.
     @app.get("/voice-check")
@@ -82,6 +89,11 @@ def create_app(store, write_back, today=dt.date.today) -> FastAPI:
     @app.get("/api/filters")
     def filters() -> dict:
         return {"network_owners": store.network_owners()}
+
+    @app.get("/api/form-options")
+    def form_options() -> dict:
+        return {"event_types": EVENT_TYPES, "failure_modes": FAILURE_MODES,
+                "crews": store.crews(), "manufacturers": store.manufacturers()}
 
     @app.get("/api/transformers/{transformer_id}")
     def transformer_detail(transformer_id: str) -> dict:

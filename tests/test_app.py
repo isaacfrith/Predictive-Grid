@@ -357,3 +357,22 @@ def test_filters_offer_every_network_owner_and_its_feeders(client):
         {"network_owner": "baycoast", "display_name": "Baycoast Power", "feeders": ["F-01", "F-03"]},
         {"network_owner": "peninsula", "display_name": "Peninsula Networks", "feeders": ["F-02"]},
     ]}
+
+
+def test_the_form_offers_the_work_event_rules_lists_and_the_crews_and_makers_on_record(client):
+    options = client.get("/api/form-options").json()
+
+    assert options["event_types"] == ["inspection", "repair", "fault", "replacement"]
+    assert options["failure_modes"][-1] == "unknown" and "bushing" in options["failure_modes"]
+    assert options["crews"] == ["C-01", "C-02", "C-03"]
+    assert options["manufacturers"] == ["Corvane", "Halden & Reed", "Tarrant Power", "Unknown", "Voltaris"]
+
+
+def test_the_field_screens_are_served_under_the_predictive_grid_name():
+    client = TestClient(create_app(store=None, write_back=None))
+
+    page = client.get("/")
+    script = client.get("/static/app.js")
+
+    assert page.status_code == 200 and "<title>Predictive Grid</title>" in page.text
+    assert script.status_code == 200 and "webkitSpeechRecognition" in script.text
