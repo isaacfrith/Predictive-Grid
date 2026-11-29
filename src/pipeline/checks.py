@@ -94,6 +94,17 @@ def main() -> None:
         summary["in_service"] == in_service,
     )
     require("Feeders", summary["feeders"], summary["feeders"] == scalar(f"SELECT count(*) FROM {c}.silver.feeder"))
+    require_zero(
+        "Feeders whose average Risk differs from their scored in-service Transformers",
+        f"""
+        SELECT count(*) FROM {c}.serving.feeder_summary f
+        LEFT JOIN (
+          SELECT feeder_id, round(avg(p_fail_12m), 4) AS risk FROM {c}.serving.transformer
+          WHERE status = 'in_service' GROUP BY 1
+        ) t USING (feeder_id)
+        WHERE NOT (f.mean_in_service_risk <=> t.risk)
+        """,
+    )
 
     # Gold matches serving when the persona is all, and filters when it isn't.
     persona = scalar(f"SELECT persona FROM {c}.ref.demo_persona")

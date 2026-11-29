@@ -1,4 +1,4 @@
--- Average Risk is added outside the pipeline, as scores don't exist on the first run.
+-- Average Risk is over scored in-service Transformers. Setup creates ml.predictions empty, so it's null until the first scoring run.
 CREATE OR REFRESH MATERIALIZED VIEW serving.feeder_summary
 COMMENT 'Transformer, Pole and Span condition per Feeder. Admin only'
 AS
@@ -10,8 +10,10 @@ WITH transformers AS (
     count(*) FILTER (WHERE failed AND failure_date > add_months(current_date(), -12)) AS failures_last_12_months,
     count(*) FILTER (WHERE status = 'in_service' AND latest_condition >= 4) AS in_service_rated_4_or_5,
     round(avg(datediff(current_date(), install_date) / 365.25) FILTER (WHERE status = 'in_service'), 1)
-      AS mean_in_service_age_years
+      AS mean_in_service_age_years,
+    round(avg(p.p_fail_12m) FILTER (WHERE status = 'in_service'), 4) AS mean_in_service_risk
   FROM transformer
+  LEFT JOIN ml.predictions p USING (transformer_id)
   GROUP BY feeder_id
 ),
 poles AS (

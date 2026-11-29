@@ -401,7 +401,15 @@ A two-axis review (standards and spec) of everything built through Phase 5, on 2
 **Carried into later phases**
 
 - **Q26, one run for concurrent saves:** the queued job gives each save its own run, and a run that finds nothing appends nothing. Phase 6's app will skip starting a run when one is already queued, since that run hasn't read Postgres yet and will pick up the save. A run already in progress may have read too early, so a save during it still queues one more. That gives the "one run" the decision describes.
-- **Feeder average Risk:** the spec fix moved it out of the pipeline because scores didn't exist on the first run. They now exist from setup, so Phase 7 can compute it for the dashboards.
+- **Feeder average Risk:** the spec fix moved it out of the pipeline because scores didn't exist on the first run. Setup now creates `ml.predictions`, so Phase 7 computes it in the pipeline.
+
+## Phase 7 results
+
+On 2026-11-29 Isaac cut Phase 7 down to the feeder average Risk. The AI/BI dashboards, the Genie space (Q29) and Delta Sharing (Q17) are out of scope, so the dashboard spec fix and the open-sharing check no longer apply.
+
+- **`mean_in_service_risk`:** a new column on `serving.feeder_summary`, so it reaches `gold.feeder_summary` and the Lakebase sync too. It's the average Risk of each Feeder's scored in-service Transformers, rounded to 4 places. Setup creates `ml.predictions` empty, so the column is null until the first scoring run instead of failing the pipeline.
+- **Check:** `pipeline/checks.py` recomputes the average from `serving.transformer` and fails if any Feeder disagrees.
+- **Not run live:** to keep cost down, the change hasn't been deployed or refreshed. Local tests and `bundle validate` pass. The `main` workspace (dbc-23c9f740), which validates, doesn't have the `predictive_grid` catalog, so the live check waits until the demo workspace is settled.
 
 ## Unproven until built
 
@@ -412,4 +420,4 @@ A two-axis review (standards and spec) of everything built through Phase 5, on 2
 | Bad batch and retrain shift are visible enough | Phases 2–5: proven, with the Q4 check after the replay | |
 | `llama-4-maverick` handles extraction and photo tags | Phase 6: photo tags kept by the user, 2026-11-09, after 14 Commons photos found 6 of 7 defects with 2 invented tags; extraction on hold | Go back to the user about photo tagging |
 | Voice works reliably on the iPhone | Phase 6: transcript accurate on the device test, 2026-11-09 | Typed notes, with voice optional |
-| Open sharing is allowed | Phase 7 | Keep the SQL and mark the check unmet |
+| Open sharing is allowed | Dropped from scope, 2026-11-29 | |
