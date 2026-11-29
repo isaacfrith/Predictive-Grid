@@ -409,7 +409,9 @@ On 2026-11-29 Isaac cut Phase 7 down to the feeder average Risk. The AI/BI dashb
 
 - **`mean_in_service_risk`:** a new column on `serving.feeder_summary`, so it reaches `gold.feeder_summary` and the Lakebase sync too. It's the average Risk of each Feeder's scored in-service Transformers, rounded to 4 places. Setup creates `ml.predictions` empty, so the column is null until the first scoring run instead of failing the pipeline.
 - **Check:** `pipeline/checks.py` recomputes the average from `serving.transformer` and fails if any Feeder disagrees.
-- **Not run live:** to keep cost down, the change hasn't been deployed or refreshed. Local tests and `bundle validate` pass. The `main` workspace (dbc-23c9f740), which validates, doesn't have the `predictive_grid` catalog, so the live check waits until the demo workspace is settled.
+- **Live result:** built from scratch on 2026-11-30 in the `main` workspace (dbc-23c9f740). All 100 Feeders have an average Risk, from 0.0009 up, with a mean of 0.0045. The check found none that disagree with `serving.transformer`.
+- **Fresh-build fixes:** the catalog takes a managed location when the metastore has no storage root, the Lakebase database waits for its project, and `compare` creates its tables empty before the first Challenger so they can be synced. The two-stage first build is in the README.
+- **State left behind:** version 1 is Champion with no Challenger, so the retrain screen has nothing to compare until a retrain. The earlier workspace's after-replay state doesn't apply here.
 
 ## Unproven until built
 
