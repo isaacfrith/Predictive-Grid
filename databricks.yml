@@ -8,12 +8,15 @@ include:
 
 experimental:
   scripts:
-    predeploy: ./scripts/create_catalog.sh ${var.catalog}
+    predeploy: ./scripts/create_catalog.sh ${var.catalog} ${var.catalog_location}
 
 variables:
   catalog:
     description: Unity Catalog catalog for all layers
     default: predictive_grid
+  catalog_location:
+    description: Managed location for the catalog, needed when the metastore has no storage root. Empty uses Default Storage
+    default: ""
   warehouse_id:
     description: SQL warehouse for dashboards, Genie and SQL tasks
     lookup:

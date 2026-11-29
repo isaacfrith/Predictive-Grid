@@ -8,7 +8,7 @@ resources:
   postgres_databases:
     fieldapp:
       database_id: fieldapp
-      parent: projects/${var.lakebase_project}/branches/production
+      parent: projects/${resources.postgres_projects.lakebase_project.project_id}/branches/production
       postgres_database: fieldapp
       role: projects/${var.lakebase_project}/branches/production/roles/${workspace.current_user.short_name}
 
