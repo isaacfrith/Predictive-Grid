@@ -37,6 +37,24 @@ def aliased_versions(client: MlflowClient, model_name: str) -> dict:
     return versions
 
 
+def empty_table_statements(catalog: str) -> list[str]:
+    """The tables a comparison overwrites, created empty so the Lakebase sync has a source before any Challenger."""
+    rank_columns = ", ".join(
+        f"{alias}_version STRING, {alias}_p_fail_12m DOUBLE, {alias}_risk_rank BIGINT" for alias in (CHAMPION, CHALLENGER)
+    )
+    return [
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ml.model_comparison (
+          alias STRING, model_version STRING, split_date DATE, auc DOUBLE, top_10pct_capture DOUBLE, brier DOUBLE,
+          expected_failures DOUBLE, actual_failures DOUBLE, batch_lift DOUBLE, batch_units_top_10pct BIGINT,
+          compared_at TIMESTAMP
+        )""",
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ml.challenger_scores (
+          transformer_id STRING, {rank_columns}, rank_change BIGINT, is_bad_batch_description BOOLEAN,
+          compared_at TIMESTAMP
+        )""",
+    ]
+
+
 def main() -> None:
     args = parse_args()
     spark = SparkSession.builder.getOrCreate()
@@ -45,6 +63,8 @@ def main() -> None:
     client = MlflowClient(registry_uri="databricks-uc")
     versions = aliased_versions(client, args.model_name)
     if CHALLENGER not in versions:
+        for statement in empty_table_statements(c):
+            spark.sql(statement)
         print("No Challenger to compare")
         return
 

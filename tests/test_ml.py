@@ -114,3 +114,20 @@ def test_the_field_app_has_plain_words_for_every_model_feature():
     from field_app.assets import PLAIN_DRIVERS
 
     assert set(PLAIN_DRIVERS) == set(ml_common.feature_names())
+
+
+def test_compare_creates_empty_tables_with_the_synced_keys_before_any_challenger():
+    compare = pytest.importorskip("compare")
+    import yaml
+
+    synced = yaml.safe_load((Path(__file__).parents[1] / "resources" / "lakebase.yml").read_text())
+    keys = {
+        ".".join(table["source_table_full_name"].split(".")[-2:]): table["primary_key_columns"]
+        for table in synced["resources"]["postgres_synced_tables"].values()
+    }
+    statements = compare.empty_table_statements("c")
+    for name in ("ml.model_comparison", "ml.challenger_scores"):
+        ddl = next(s for s in statements if f"c.{name} " in s)
+        assert ddl.startswith("CREATE TABLE IF NOT EXISTS")
+        for column in keys[name]:
+            assert f"{column} " in ddl
