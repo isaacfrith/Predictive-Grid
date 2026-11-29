@@ -29,16 +29,26 @@ def read_clip(variable: str, year: int, bbox: Bbox) -> xr.Dataset:
             return clipped.load()
 
 
+def read_saved(path: str) -> pd.DataFrame:
+    with tempfile.NamedTemporaryFile(suffix=".nc") as local:
+        shutil.copyfile(path, local.name)
+        with xr.open_dataset(local.name, engine="h5netcdf") as saved:
+            return saved.load().to_dataframe().reset_index()
+
+
 def load_clip(args: Args, variable: str, year: int) -> pd.DataFrame:
     path = f"{args.raw_dir}/silo/{year}.{variable}.nc"
-    # Finished years never change, so saved clips are reused. The current year is always re-read.
+    # Finished years never change, so saved clips are reused. The current year is re-read when SILO is reachable.
     if os.path.exists(path) and year < dt.date.today().year:
-        with tempfile.NamedTemporaryFile(suffix=".nc") as local:
-            shutil.copyfile(path, local.name)
-            with xr.open_dataset(local.name, engine="h5netcdf") as saved:
-                return saved.load().to_dataframe().reset_index()
+        return read_saved(path)
 
-    clipped = read_clip(variable, year, args.bbox)
+    try:
+        clipped = read_clip(variable, year, args.bbox)
+    except Exception as error:
+        if not os.path.exists(path):
+            raise
+        print(f"Download failed ({error}); using saved copy {path}")
+        return read_saved(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".nc") as local:
         clipped.to_netcdf(local.name, engine="h5netcdf")

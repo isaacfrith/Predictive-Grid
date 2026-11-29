@@ -69,6 +69,17 @@ def test_silo_combine_clips_dates_drops_sea_cells_and_rounds():
     assert combined["max_temp"].tolist() == [17.9]
 
 
+def test_silo_load_clip_falls_back_to_the_saved_current_year(monkeypatch, tmp_path):
+    args = make_args(monkeypatch, tmp_path)
+    year = dt.date.today().year
+    (tmp_path / "silo").mkdir()
+    saved = pd.DataFrame({"time": pd.to_datetime([f"{year}-01-01"]), "lat": [-38.0], "lon": [145.0], "max_temp": [20.0]})
+    saved.set_index(["time", "lat", "lon"]).to_xarray().to_netcdf(tmp_path / "silo" / f"{year}.max_temp.nc", engine="h5netcdf")
+    monkeypatch.setattr(silo, "read_clip", lambda *_: failing_download())
+
+    assert silo.load_clip(args, "max_temp", year)["max_temp"].tolist() == [20.0]
+
+
 def test_osm_query_substitutes_the_bbox():
     query = osm.build_query(common.Bbox.parse(BBOX))
     assert "{bbox}" not in query
