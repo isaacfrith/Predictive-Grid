@@ -7,6 +7,9 @@ travel time only breaks ties. A Plan is never kept and never changes any record.
 
 import math
 from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
 
 # Fictional, one inside each Network Owner's area, flagged as synthetic like the network.
 DEPOTS = {
@@ -32,6 +35,22 @@ class Settings:
     detour_factor: float = 1.3
 
 
+class PlanIn(BaseModel):
+    transformer_ids: list[str] = Field(min_length=1)
+    crews: dict[Literal[tuple(DEPOTS)], Annotated[int, Field(ge=0, le=10)]]
+    days: int = Field(Settings.days, ge=1, le=10)
+    day_start: str = Field(Settings.day_start, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    shift_hours: float = Field(Settings.shift_hours, gt=0, le=12)
+    replacement_hours: float = Field(Settings.replacement_hours, gt=0, le=12)
+    inspection_hours: float = Field(Settings.inspection_hours, gt=0, le=12)
+    inspection_credit: float = Field(Settings.inspection_credit, ge=0, le=1)
+    speed_kmh: float = Field(Settings.speed_kmh, gt=0, le=110)
+    detour_factor: float = Field(Settings.detour_factor, ge=1, le=3)
+
+    def settings(self) -> Settings:
+        return Settings(**self.model_dump(exclude={"transformer_ids"}))
+
+
 def work_type(transformer: dict) -> str:
     replace = (transformer["status"] == "failed_awaiting_replacement" or transformer["risk_band"] == "critical"
                or transformer["latest_condition"] == 5)
@@ -54,3 +73,102 @@ def travel_minutes(origin: tuple[float, float], destination: tuple[float, float]
     a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     km = 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
     return km * settings.detour_factor / settings.speed_kmh * 60
+
+
+def clock(day_start: str, minutes: float) -> str:
+    hours, mins = map(int, day_start.split(":"))
+    total = hours * 60 + mins + round(minutes)
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def candidate(transformer: dict, settings: Settings) -> dict:
+    return {
+        "transformer_id": transformer["transformer_id"], "network_owner": transformer["network_owner"],
+        "feeder_id": transformer["feeder_id"], "lat": transformer["lat"], "lon": transformer["lon"],
+        "status": transformer["status"], "risk_band": transformer["risk_band"],
+        "p_fail_12m": transformer["p_fail_12m"], "latest_condition": transformer["latest_condition"],
+        "customers": transformer["customers"], "customers_estimated": transformer["customers_estimated"],
+        "work": work_type(transformer), "outage_exposure": outage_exposure(transformer),
+        "earned": earned(transformer, settings),
+    }
+
+
+def solve(transformers: list[dict], settings: Settings, seconds: float) -> dict:
+    """The Plan for these candidates: a route per Crew per day, the candidates skipped, and the totals."""
+    from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+
+    candidates = sorted((candidate(t, settings) for t in transformers), key=lambda c: -c["earned"])
+    vehicles = [(owner, crew, day) for owner in DEPOTS for crew in range(1, settings.crews.get(owner, 0) + 1)
+                for day in range(1, settings.days + 1)]
+    depot_owners = sorted({owner for owner, _, _ in vehicles}, key=list(DEPOTS).index)
+    points = [(DEPOTS[o]["lat"], DEPOTS[o]["lon"]) for o in depot_owners] + [(c["lat"], c["lon"]) for c in candidates]
+    service = [0] * len(depot_owners) + [
+        round(60 * (settings.replacement_hours if c["work"] == "replacement" else settings.inspection_hours))
+        for c in candidates
+    ]
+    travel = [[round(travel_minutes(a, b, settings)) for b in points] for a in points]
+    depot_node = {owner: node for node, owner in enumerate(depot_owners)}
+    ends = [depot_node[owner] for owner, _, _ in vehicles]
+
+    manager = pywrapcp.RoutingIndexManager(len(points), len(vehicles), ends, ends)
+    routing = pywrapcp.RoutingModel(manager)
+
+    def drive(from_index: int, to_index: int) -> int:
+        return travel[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
+
+    def elapsed(from_index: int, to_index: int) -> int:
+        return service[manager.IndexToNode(from_index)] + drive(from_index, to_index)
+
+    routing.SetArcCostEvaluatorOfAllVehicles(routing.RegisterTransitCallback(drive))
+    shift = round(settings.shift_hours * 60)
+    routing.AddDimension(routing.RegisterTransitCallback(elapsed), 0, shift, True, "time")
+    time = routing.GetDimensionOrDie("time")
+    # Value comes first: one unit of value outweighs any amount of driving in a Plan.
+    for node, c in enumerate(candidates, start=len(depot_owners)):
+        routing.AddDisjunction([manager.NodeToIndex(node)], round(c["earned"] * 1_000_000))
+
+    parameters = pywrapcp.DefaultRoutingSearchParameters()
+    parameters.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
+    parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    parameters.time_limit.FromMilliseconds(round(seconds * 1000))
+    solution = routing.SolveWithParameters(parameters)
+
+    routes, visited = [], set()
+    for vehicle, (owner, crew, day) in enumerate(vehicles):
+        index = routing.Start(vehicle)
+        stops, path, driving, working = [], [[DEPOTS[owner]["lon"], DEPOTS[owner]["lat"]]], 0, 0
+        while solution and not routing.IsEnd(index):
+            following = solution.Value(routing.NextVar(index))
+            driving += drive(index, following)
+            node = manager.IndexToNode(following)
+            if not routing.IsEnd(following):
+                c = candidates[node - len(depot_owners)]
+                arrive = solution.Value(time.CumulVar(following))
+                stops.append({**c, "arrive": clock(settings.day_start, arrive),
+                              "finish": clock(settings.day_start, arrive + service[node])})
+                path.append([c["lon"], c["lat"]])
+                working += service[node]
+                visited.add(c["transformer_id"])
+            index = following
+        if not stops:
+            continue
+        path.append(path[0])
+        back = solution.Value(time.CumulVar(index))
+        routes.append({
+            "crew": f"{DEPOTS[owner]['name']} {crew}", "network_owner": owner, "day": day,
+            "depot": {"network_owner": owner, **DEPOTS[owner]}, "stops": stops, "path": path,
+            "leave": settings.day_start, "back": clock(settings.day_start, back),
+            "drive_hours": driving / 60, "work_hours": working / 60,
+        })
+
+    skipped = [c for c in candidates if c["transformer_id"] not in visited]
+    total = sum(c["earned"] for c in candidates)
+    covered = total - sum(c["earned"] for c in skipped)
+    return {
+        "routes": routes, "skipped": skipped,
+        "totals": {"earned": covered, "candidate_total": total, "covered_share": covered / total if total else 0.0,
+                   "drive_hours": sum(r["drive_hours"] for r in routes),
+                   "work_hours": sum(r["work_hours"] for r in routes)},
+        "assumptions": {"crew_size": CREW_SIZE, "speed_kmh": settings.speed_kmh,
+                        "detour_factor": settings.detour_factor},
+    }

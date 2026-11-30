@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import os
 import uuid
+from dataclasses import asdict
 from typing import Literal
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from field_app.assets import asset_detail, summary
 from field_app.network_map import ASSET_TYPES, REPLACE_STATUSES, ROW_CAP, Viewport, viewport_features
+from field_app.planning import CANDIDATE_CAP, CREW_SIZE, DEPOTS, PlanIn, Settings, candidate, solve
 from field_app.photos import DEFECT_TAGS, photo_key, suggest_tags
 from field_app.retrain import JOBS as RETRAIN_JOBS, challenger_is_current
 from field_app.store import RANKING_ORDER
@@ -24,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, vision=None, photo_volume=None,
-               retrain=None) -> FastAPI:
+               retrain=None, plan_seconds=30) -> FastAPI:
     app = FastAPI(title="Predictive Grid")
     # A close-in map view is thousands of features, which compress about tenfold (Q35's 2 seconds).
     app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -42,6 +44,10 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
     @app.get("/map")
     def network_map_page() -> FileResponse:
         return FileResponse(STATIC / "map.html")
+
+    @app.get("/plan")
+    def plan_page() -> FileResponse:
+        return FileResponse(STATIC / "plan.html")
 
     @app.get("/about")
     def about() -> FileResponse:
@@ -198,6 +204,30 @@ def create_app(store, write_back, today=dt.date.today, map_row_cap=ROW_CAP, visi
     ) -> dict:
         viewport = Viewport(west, south, east, north, zoom, network_owner, tuple(replace_status), tuple(asset_type))
         return viewport_features(store, viewport, map_row_cap)
+
+    # Plans (issue #2): a what-if that reads the synced tables, writes nothing and starts no job.
+    @app.get("/api/plan/candidates")
+    def plan_candidates(extra: list[str] = Query(default=[]),
+                        inspection_credit: float = Query(Settings.inspection_credit, ge=0, le=1)) -> dict:
+        settings = Settings(crews={}, inspection_credit=inspection_credit)
+        candidates = [candidate(row, settings) for row in store.plan_candidates(extra)]
+        return {"candidates": sorted(candidates, key=lambda c: -c["earned"]),
+                "depots": [{"network_owner": owner, **depot} for owner, depot in DEPOTS.items()],
+                "cap": CANDIDATE_CAP, "crew_size": CREW_SIZE,
+                "defaults": asdict(Settings(crews={owner: 1 for owner in DEPOTS}))}
+
+    @app.post("/api/plan")
+    def plan(request: PlanIn) -> dict:
+        transformer_ids = list(dict.fromkeys(request.transformer_ids))
+        if len(transformer_ids) > CANDIDATE_CAP:
+            raise HTTPException(422, f"Narrow the list to {CANDIDATE_CAP} candidates or fewer, by owner or Risk Band.")
+        if not any(request.crews.values()):
+            raise HTTPException(422, "Add at least one Crew")
+        transformers = store.current_transformers(transformer_ids)
+        found = {row["transformer_id"] for row in transformers}
+        if missing := [t for t in transformer_ids if t not in found]:
+            raise HTTPException(422, f"No current Transformer {', '.join(missing)}")
+        return solve(transformers, request.settings(), plan_seconds)
 
     @app.get("/api/transformers/{transformer_id}")
     def transformer_detail(transformer_id: str) -> dict:

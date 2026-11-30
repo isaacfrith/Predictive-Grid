@@ -4,3 +4,4 @@ psycopg[binary]==3.3.8
 psycopg-pool==3.3.3
 databricks-sdk==0.162.0
 python-multipart==0.0.33
+ortools==9.14.6206

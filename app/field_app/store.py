@@ -43,6 +43,11 @@ RANKING_ORDER = {
     "rank_change": "s.rank_change DESC", "challenger_rank": "s.challenger_risk_rank",
     "champion_rank": "s.champion_risk_rank",
 }
+# What a Plan needs to value and route a Transformer (issue #2).
+PLAN_COLUMNS = (
+    "transformer_id, network_owner, feeder_id, lat, lon, status, risk_band, p_fail_12m, latest_condition, customers, "
+    "customers_estimated"
+)
 IN_BOX = "{lat} BETWEEN %(south)s AND %(north)s AND {lon} BETWEEN %(west)s AND %(east)s"
 
 
@@ -58,6 +63,21 @@ class PostgresStore:
     def transformer(self, transformer_id: str) -> dict | None:
         rows = self._query("SELECT * FROM lakebase.transformer WHERE transformer_id = %s", (transformer_id,))
         return rows[0] if rows else None
+
+    def plan_candidates(self, extra_ids: list[str]) -> list[dict]:
+        """Current Transformers due for Replacement, plus any others the Planner added."""
+        return self._query(
+            f"SELECT {PLAN_COLUMNS} FROM lakebase.transformer WHERE status != 'decommissioned' "
+            "AND (replace_status = 'replace' OR transformer_id = ANY(%s))",
+            (extra_ids,),
+        )
+
+    def current_transformers(self, transformer_ids: list[str]) -> list[dict]:
+        return self._query(
+            f"SELECT {PLAN_COLUMNS} FROM lakebase.transformer WHERE status != 'decommissioned' "
+            "AND transformer_id = ANY(%s)",
+            (transformer_ids,),
+        )
 
     def find(self, transformer_or_pole_id: str) -> list[dict]:
         """The Transformer with this ID, or every Transformer that has been on this Pole, current ones first."""
