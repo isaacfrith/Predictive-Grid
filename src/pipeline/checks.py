@@ -106,6 +106,17 @@ def main() -> None:
         """,
     )
 
+    # Each meter is counted once, on the Transformer now on its Pole.
+    customers = scalar(
+        f"SELECT sum(customers) FROM {c}.serving.transformer WHERE status != 'decommissioned' AND NOT customers_estimated"
+    )
+    meters = scalar(f"SELECT count(*) FROM {c}.silver.customer_meter")
+    require("Customers on current Transformers against meters", f"{customers:,} against {meters:,}", customers == meters)
+    require_zero(
+        "Current Transformers with no customers",
+        f"SELECT count(*) FROM {c}.serving.transformer WHERE status != 'decommissioned' AND coalesce(customers, 0) = 0",
+    )
+
     # Gold matches serving when the persona is all, and filters when it isn't.
     persona = scalar(f"SELECT persona FROM {c}.ref.demo_persona")
     print(f"Persona: {persona}")
