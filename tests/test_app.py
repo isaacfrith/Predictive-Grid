@@ -14,6 +14,7 @@ psycopg = pytest.importorskip("psycopg")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import pg_setup  # noqa: E402
+from field_app import planning  # noqa: E402
 from field_app.main import create_app  # noqa: E402
 from field_app.store import PostgresStore  # noqa: E402
 from field_app.retrain import Retrain  # noqa: E402
@@ -796,8 +797,26 @@ def test_write_back_status_is_only_given_for_the_write_back_job(store, jobs):
     assert client.get(f"/api/write-back/{retrain_run}").status_code == 404
 
 
-# Plans (issue #2). Depots are fixed, so the scenarios lean on where the seeded Transformers sit: T-000001 and
-# T-000004 are a few km from the Geelong North Depot, T-000003 and T-000005 are 35-50 km away.
+# Plans (issue #2). Depots are fixed, so the scenarios use their own Transformers, each on its owner's side of the
+# bay: T-200001 and T-200003 are a few km from the Geelong North Depot, T-200002 and T-200004 are 25-35 km away,
+# and T-200005 is near Hastings, across the bay.
+PLAN_SEED = """INSERT INTO lakebase.transformer
+    (transformer_id, network_owner, feeder_id, pole_id, lat, lon, status, latest_condition, p_fail_12m, risk_band,
+     replace_status, customers, customers_estimated) VALUES
+    ('T-200001', 'bellarine', 'F-04', 'P-200001', -38.150, 144.360, 'in_service', 4, 0.21, 'critical', 'replace', 100, false),
+    ('T-200002', 'bellarine', 'F-04', 'P-200002', -38.280, 144.620, 'failed_awaiting_replacement', NULL, NULL, NULL,
+     'replace', 30, false),
+    ('T-200003', 'bellarine', 'F-04', 'P-200003', -38.151, 144.361, 'in_service', 3, 0.09, 'high', 'monitor', 80, false),
+    ('T-200004', 'bellarine', 'F-05', 'P-200004', -38.330, 144.320, 'in_service', 2, 0.12, 'high', 'monitor', 50, false),
+    ('T-200005', 'peninsula', 'F-06', 'P-200005', -38.330, 145.150, 'in_service', 4, 0.30, 'critical', 'replace', 60, false)
+"""
+
+
+@pytest.fixture
+def planner(database, store, jobs):
+    with psycopg.connect(database, autocommit=True) as connection:
+        connection.execute(PLAN_SEED)
+    return TestClient(create_app(store=store, write_back=WriteBack(jobs, job_id=1), today=lambda: TODAY, plan_seconds=1))
 
 
 def plan_request(transformer_ids, **settings):
@@ -835,35 +854,35 @@ def test_extra_candidates_can_be_asked_for_but_never_decommissioned_ones(client)
     assert extra["T-000004"]["earned"] == pytest.approx(0.09 * 80 * 0.25)
 
 
-def test_a_far_off_failed_transformer_beats_a_nearby_critical_one_when_only_one_fits(client):
-    plan = client.post("/api/plan", json=plan_request(["T-000001", "T-000003"])).json()
+def test_a_far_off_failed_transformer_beats_a_nearby_critical_one_when_only_one_fits(planner):
+    plan = planner.post("/api/plan", json=plan_request(["T-200001", "T-200002"])).json()
 
-    assert visited(plan) == ["T-000003"]
-    assert [s["transformer_id"] for s in plan["skipped"]] == ["T-000001"]
+    assert visited(plan) == ["T-200002"]
+    assert [s["transformer_id"] for s in plan["skipped"]] == ["T-200001"]
     assert plan["totals"]["covered_share"] == pytest.approx(30 / 51)
 
 
-def test_a_second_day_fits_both_on_different_days(client):
-    plan = client.post("/api/plan", json=plan_request(["T-000001", "T-000003"], days=2)).json()
+def test_a_second_day_fits_both_on_different_days(planner):
+    plan = planner.post("/api/plan", json=plan_request(["T-200001", "T-200002"], days=2)).json()
 
-    assert sorted(visited(plan)) == ["T-000001", "T-000003"]
+    assert sorted(visited(plan)) == ["T-200001", "T-200002"]
     assert sorted(route["day"] for route in plan["routes"]) == [1, 2]
     assert plan["skipped"] == []
 
 
-def test_the_lowest_value_stop_is_skipped_when_the_day_is_full(client):
-    plan = client.post("/api/plan", json=plan_request(["T-000001", "T-000004", "T-000005"], shift_hours=6)).json()
+def test_the_lowest_value_stop_is_skipped_when_the_day_is_full(planner):
+    plan = planner.post("/api/plan", json=plan_request(["T-200001", "T-200003", "T-200004"], shift_hours=6)).json()
 
-    assert sorted(visited(plan)) == ["T-000001", "T-000004"]
-    assert [s["transformer_id"] for s in plan["skipped"]] == ["T-000005"]
+    assert sorted(visited(plan)) == ["T-200001", "T-200003"]
+    assert [s["transformer_id"] for s in plan["skipped"]] == ["T-200004"]
 
 
-def test_every_route_leaves_and_returns_to_its_depot_within_the_day(client):
-    plan = client.post("/api/plan", json=plan_request(
-        ["T-000001", "T-000003", "T-000004", "T-000005"], crews={"bellarine": 1, "peninsula": 1}, days=2,
+def test_every_route_leaves_and_returns_to_its_depot_within_the_day(planner):
+    plan = planner.post("/api/plan", json=plan_request(
+        ["T-200001", "T-200002", "T-200003", "T-200004", "T-200005"], crews={"bellarine": 1, "peninsula": 1}, days=2,
         day_start="06:30", shift_hours=7)).json()
 
-    assert plan["routes"]
+    assert {route["network_owner"] for route in plan["routes"]} == {"bellarine", "peninsula"}
     for route in plan["routes"]:
         depot = (route["depot"]["lon"], route["depot"]["lat"])
         assert route["path"][0] == route["path"][-1] == list(depot)
@@ -875,6 +894,21 @@ def test_every_route_leaves_and_returns_to_its_depot_within_the_day(client):
     assert totals["drive_hours"] > 0
     assert totals["work_hours"] == pytest.approx(sum(
         4 if stop["work"] == "replacement" else 0.5 for route in plan["routes"] for stop in route["stops"]))
+
+
+def test_a_route_across_the_bay_is_drawn_around_it(planner):
+    plan = planner.post("/api/plan", json=plan_request(["T-200005"], shift_hours=12)).json()
+
+    (route,) = plan["routes"]
+    around = [planning.AROUND_THE_BAY[1], planning.AROUND_THE_BAY[0]]
+    assert route["path"] == [route["path"][0], around, [145.150, -38.330], around, route["path"][0]]
+
+
+def test_a_crew_wont_cross_the_bay_when_driving_around_leaves_no_time_for_the_work(planner):
+    plan = planner.post("/api/plan", json=plan_request(["T-200005"])).json()
+
+    assert plan["routes"] == []
+    assert [s["transformer_id"] for s in plan["skipped"]] == ["T-200005"]
 
 
 def test_more_than_300_candidates_are_refused_with_a_way_forward(client):
@@ -899,8 +933,8 @@ def test_a_plan_without_crews_or_with_unknown_transformers_is_refused(client, re
     assert response.json()["detail"] == reason
 
 
-def test_a_plan_writes_nothing_and_starts_no_job(client, jobs):
-    client.post("/api/plan", json=plan_request(["T-000001", "T-000003"], days=2))
+def test_a_plan_writes_nothing_and_starts_no_job(planner, jobs):
+    planner.post("/api/plan", json=plan_request(["T-200001", "T-200002"], days=2))
 
-    assert client.get("/api/transformers/T-000001/app-events").json() == []
+    assert planner.get("/api/transformers/T-200001/app-events").json() == []
     assert jobs.started == 0

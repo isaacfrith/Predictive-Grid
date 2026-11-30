@@ -52,3 +52,21 @@ def test_travel_time_is_straight_line_distance_with_a_detour_at_the_average_spee
     # About 11.1 km due north: × 1.3 at 40 km/h is about 21.7 minutes.
     minutes = planning.travel_minutes((-38.0, 145.0), (-37.9, 145.0), planning.Settings(crews={}))
     assert minutes == pytest.approx(21.7, abs=0.2)
+
+
+def test_a_trip_across_the_bay_drives_around_it_through_the_west_gate():
+    settings = planning.Settings(crews={})
+    hastings = (planning.DEPOTS["peninsula"]["lat"], planning.DEPOTS["peninsula"]["lon"])
+    point_lonsdale = (-38.29, 144.61)
+    around = planning.road_minutes((*hastings, "peninsula"), (*point_lonsdale, "bellarine"), settings)
+
+    via = planning.travel_minutes(hastings, planning.AROUND_THE_BAY, settings) + planning.travel_minutes(
+        planning.AROUND_THE_BAY, point_lonsdale, settings)
+    assert around == pytest.approx(via)
+    assert around > 2 * planning.travel_minutes(hastings, point_lonsdale, settings)
+
+
+def test_a_trip_on_one_side_of_the_bay_stays_a_straight_line():
+    settings = planning.Settings(crews={})
+    minutes = planning.road_minutes((-38.0, 145.0, "baycoast"), (-38.3, 145.1, "peninsula"), settings)
+    assert minutes == pytest.approx(planning.travel_minutes((-38.0, 145.0), (-38.3, 145.1), settings))

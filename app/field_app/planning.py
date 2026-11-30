@@ -17,6 +17,10 @@ DEPOTS = {
     "peninsula": {"name": "Hastings", "lat": -38.3060, "lon": 145.1890},
     "bellarine": {"name": "Geelong North", "lat": -38.1080, "lon": 144.3520},
 }
+# Port Phillip Bay splits the Study Area: Bellarine's area is west of it and the other owners' areas east. A trip
+# between the sides drives around the top of the bay, over the West Gate Bridge, rather than across the water.
+WEST_OF_BAY = {"bellarine"}
+AROUND_THE_BAY = (-37.8295, 144.8990)
 CANDIDATE_CAP = 300
 CREW_SIZE = 2  # shown, not modelled
 EARTH_RADIUS_KM = 6371.0
@@ -75,6 +79,18 @@ def travel_minutes(origin: tuple[float, float], destination: tuple[float, float]
     return km * settings.detour_factor / settings.speed_kmh * 60
 
 
+def crosses_bay(origin_owner: str, destination_owner: str) -> bool:
+    return (origin_owner in WEST_OF_BAY) != (destination_owner in WEST_OF_BAY)
+
+
+def road_minutes(origin: tuple[float, float, str], destination: tuple[float, float, str], settings: Settings) -> float:
+    """Travel time between two (lat, lon, Network Owner) points, around the bay when they're on opposite sides."""
+    if crosses_bay(origin[2], destination[2]):
+        return (travel_minutes(origin[:2], AROUND_THE_BAY, settings)
+                + travel_minutes(AROUND_THE_BAY, destination[:2], settings))
+    return travel_minutes(origin[:2], destination[:2], settings)
+
+
 def clock(day_start: str, minutes: float) -> str:
     hours, mins = map(int, day_start.split(":"))
     total = hours * 60 + mins + round(minutes)
@@ -101,12 +117,13 @@ def solve(transformers: list[dict], settings: Settings, seconds: float) -> dict:
     vehicles = [(owner, crew, day) for owner in DEPOTS for crew in range(1, settings.crews.get(owner, 0) + 1)
                 for day in range(1, settings.days + 1)]
     depot_owners = sorted({owner for owner, _, _ in vehicles}, key=list(DEPOTS).index)
-    points = [(DEPOTS[o]["lat"], DEPOTS[o]["lon"]) for o in depot_owners] + [(c["lat"], c["lon"]) for c in candidates]
+    points = [(DEPOTS[o]["lat"], DEPOTS[o]["lon"], o) for o in depot_owners] + [
+        (c["lat"], c["lon"], c["network_owner"]) for c in candidates]
     service = [0] * len(depot_owners) + [
         round(60 * (settings.replacement_hours if c["work"] == "replacement" else settings.inspection_hours))
         for c in candidates
     ]
-    travel = [[round(travel_minutes(a, b, settings)) for b in points] for a in points]
+    travel = [[round(road_minutes(a, b, settings)) for b in points] for a in points]
     depot_node = {owner: node for node, owner in enumerate(depot_owners)}
     ends = [depot_node[owner] for owner, _, _ in vehicles]
 
@@ -137,6 +154,7 @@ def solve(transformers: list[dict], settings: Settings, seconds: float) -> dict:
     for vehicle, (owner, crew, day) in enumerate(vehicles):
         index = routing.Start(vehicle)
         stops, path, driving, working = [], [[DEPOTS[owner]["lon"], DEPOTS[owner]["lat"]]], 0, 0
+        side = owner
         while solution and not routing.IsEnd(index):
             following = solution.Value(routing.NextVar(index))
             driving += drive(index, following)
@@ -146,12 +164,17 @@ def solve(transformers: list[dict], settings: Settings, seconds: float) -> dict:
                 arrive = solution.Value(time.CumulVar(following))
                 stops.append({**c, "arrive": clock(settings.day_start, arrive),
                               "finish": clock(settings.day_start, arrive + service[node])})
+                if crosses_bay(side, c["network_owner"]):
+                    path.append([AROUND_THE_BAY[1], AROUND_THE_BAY[0]])
                 path.append([c["lon"], c["lat"]])
+                side = c["network_owner"]
                 working += service[node]
                 visited.add(c["transformer_id"])
             index = following
         if not stops:
             continue
+        if crosses_bay(side, owner):
+            path.append([AROUND_THE_BAY[1], AROUND_THE_BAY[0]])
         path.append(path[0])
         back = solution.Value(time.CumulVar(index))
         routes.append({
