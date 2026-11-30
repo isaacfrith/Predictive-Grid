@@ -420,7 +420,8 @@ The Plan page, specified in issue #2 and designed on 2026-11-30 (Q1–Q25 of tha
 - **Customers supplied:** `serving.transformer.customers` counts meters per Pole, so a Transformer an app Replacement opens inherits its predecessor's customers. The one live unit with no meters on its Pole, `T-008689` (Failed Awaiting Replacement), is estimated from Transformers of the same kVA and flagged `customers_estimated`. The checks match 565,503 customers to 565,503 meters.
 - **Around the bay:** travel between the Bellarine's area and the other owners' areas goes around the top of the bay, over the West Gate Bridge, because a straight line crossed the water. The side comes from the Network Owner, since the Point Nepean and Point Lonsdale tips share a longitude.
 - **Live solve:** 300 candidates, 3 Crews and 5 days solved in 30.4 seconds through the app, covering 25% of the candidates' Outage Exposure with 15 stops.
-- **Open:** the default candidate list is 978 Transformers, over the 300 cap, so a Planner has to narrow it by owner or Risk Band before solving. With 4-hour Replacements and 8-hour shifts, each Crew-day fits only one Replacement.
+- **Default candidates:** Failed Awaiting Replacement and critical Transformers only (201 live), changed by Isaac from every `replace` Transformer (978, over the 300 cap). A Transformer rated 5 but at lower risk can still be added by hand.
+- **Open:** with 4-hour Replacements and 8-hour shifts, each Crew-day fits only one Replacement. The defaults stay as they are for now; both can be changed on the form.
 
 ## Unproven until built
 

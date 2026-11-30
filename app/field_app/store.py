@@ -65,10 +65,10 @@ class PostgresStore:
         return rows[0] if rows else None
 
     def plan_candidates(self, extra_ids: list[str]) -> list[dict]:
-        """Current Transformers due for Replacement, plus any others the Planner added."""
+        """Failed Awaiting Replacement and critical Transformers, plus any others the Planner added."""
         return self._query(
             f"SELECT {PLAN_COLUMNS} FROM lakebase.transformer WHERE status != 'decommissioned' "
-            "AND (replace_status = 'replace' OR transformer_id = ANY(%s))",
+            "AND (status = 'failed_awaiting_replacement' OR risk_band = 'critical' OR transformer_id = ANY(%s))",
             (extra_ids,),
         )
 

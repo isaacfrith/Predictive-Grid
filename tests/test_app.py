@@ -808,7 +808,8 @@ PLAN_SEED = """INSERT INTO lakebase.transformer
      'replace', 30, false),
     ('T-200003', 'bellarine', 'F-04', 'P-200003', -38.151, 144.361, 'in_service', 3, 0.09, 'high', 'monitor', 80, false),
     ('T-200004', 'bellarine', 'F-05', 'P-200004', -38.330, 144.320, 'in_service', 2, 0.12, 'high', 'monitor', 50, false),
-    ('T-200005', 'peninsula', 'F-06', 'P-200005', -38.330, 145.150, 'in_service', 4, 0.30, 'critical', 'replace', 60, false)
+    ('T-200005', 'peninsula', 'F-06', 'P-200005', -38.330, 145.150, 'in_service', 4, 0.30, 'critical', 'replace', 60, false),
+    ('T-200006', 'bellarine', 'F-04', 'P-200006', -38.160, 144.370, 'in_service', 5, 0.004, 'low', 'replace', 40, false)
 """
 
 
@@ -833,7 +834,7 @@ def test_plan_page_is_served_for_the_planners_laptop(client):
     assert "plan.js" in response.text
 
 
-def test_candidates_start_as_every_current_replace_transformer_with_its_value(client):
+def test_candidates_start_as_every_failed_or_critical_transformer_with_its_value(client):
     response = client.get("/api/plan/candidates").json()
 
     # T-000003 is failed, so certain: 30 customers. T-000001 is critical: 0.21 × 100.
@@ -843,6 +844,16 @@ def test_candidates_start_as_every_current_replace_transformer_with_its_value(cl
         "baycoast": "Moorabbin", "peninsula": "Hastings", "bellarine": "Geelong North"}
     assert response["defaults"]["crews"] == {"baycoast": 1, "peninsula": 1, "bellarine": 1}
     assert (response["defaults"]["days"], response["defaults"]["shift_hours"], response["cap"]) == (5, 8, 300)
+
+
+def test_a_rated_5_transformer_with_low_risk_is_not_a_default_candidate_but_can_be_added(planner):
+    defaults = {c["transformer_id"] for c in planner.get("/api/plan/candidates").json()["candidates"]}
+    added = planner.get("/api/plan/candidates", params={"extra": ["T-200006"]}).json()["candidates"]
+
+    assert "T-200006" not in defaults
+    assert {"T-200001", "T-200002", "T-200005"} <= defaults
+    (rated_5,) = [c for c in added if c["transformer_id"] == "T-200006"]
+    assert rated_5["work"] == "replacement"
 
 
 def test_extra_candidates_can_be_asked_for_but_never_decommissioned_ones(client):
