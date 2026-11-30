@@ -40,6 +40,14 @@ _Avoid_: DNSP, customer, tenant
 A field worker who finds Transformers and logs Work Events.
 _Avoid_: Lineworker, technician, user
 
+**Crew**:
+One truck and the Crew Members who travel in it.
+_Avoid_: Team, truck, gang
+
+**Depot**:
+A fictional base inside one Network Owner's area where Crews start and end each day.
+_Avoid_: Yard, base, warehouse
+
 **Planner**:
 A person who uses risk information to decide which work to do next.
 _Avoid_: Analyst, scheduler
@@ -78,6 +86,10 @@ _Avoid_: Fault (for the outcome), breakdown
 The state of a Transformer that has a Failure but no Replacement yet.
 _Avoid_: Out of service, pending
 
+**Plan**:
+A proposed set of daily Crew routes over a number of working days, which is never kept and never changes any record.
+_Avoid_: Schedule, roster, work order
+
 **Condition Rating**:
 A Crew Member's score from 1 (best) to 5 (worst).
 _Avoid_: Health score, grade
@@ -99,6 +111,10 @@ _Avoid_: Risk, Risk Band, Replacement
 **Driver**:
 A factor that explains why one Transformer's Risk is high or low.
 _Avoid_: Cause, reason
+
+**Outage Exposure**:
+A Transformer's Risk multiplied by the customers it supplies, with a Failed Awaiting Replacement Transformer counted at a Risk of one.
+_Avoid_: Value, priority, score
 
 **Champion**:
 The model version currently producing the Risk scores.
