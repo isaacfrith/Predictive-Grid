@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-GitHub Issues on `isaacfrith/pole-replacement-databricks-demo`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues on `isaacfrith/Predictive-Grid`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
