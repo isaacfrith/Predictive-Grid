@@ -106,5 +106,3 @@ The field app's API tests start a throwaway Postgres 17 container, so they need 
 ## Data and licences
 
 SILO, CER, DataVic and ABS data are CC BY 4.0. OpenStreetMap data is © OpenStreetMap contributors under the ODbL. The Ausgrid solar home data has no explicit licence. This repo contains code only. The data is downloaded when the jobs run.
-
-Built test-first with [Claude Code](https://claude.com/claude-code).
