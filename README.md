@@ -40,6 +40,16 @@ The generator writes its answer key (true hazards and their causes) to a `truth`
 
 On a held-out year, the first model (Champion v1) scores an AUC of 0.76, and its riskiest 10% hold 32% of the failures. These numbers only show that it finds patterns in data I generated. They say nothing about real networks.
 
+The retrain is the point of the loop. I held 25 recent bad-batch fault records back from the first training run, then replayed them through the app's write path and trained a Challenger (v2). Both models are scored on the same held-out window:
+
+| | Champion v1 | Challenger v2 |
+|---|---|---|
+| Bad batch risk against its peers | 1.3× | 4.3× |
+| Bad batch units in the riskiest 10% | 5 | 116 |
+| AUC | 0.715 | 0.726 |
+
+927 of 953 bad-batch units moved up the ranking. Overall AUC barely moved: the new records taught the model the batch, not a better model across the board.
+
 For 3 crews over 5 days, the Plan covers 29% of the outage risk across 201 failed or critical transformers, in 15 stops.
 
 ## Limitations
