@@ -46,9 +46,8 @@ The retrain is the point of the loop. I held 25 recent bad-batch fault records b
 |---|---|---|
 | Bad batch risk against its peers | 1.3× | 4.3× |
 | Bad batch units in the riskiest 10% | 5 | 116 |
-| AUC | 0.715 | 0.726 |
 
-927 of 953 bad-batch units moved up the ranking. Overall AUC barely moved: the new records taught the model the batch, not a better model across the board.
+927 of 953 bad-batch units moved up the ranking. Overall accuracy barely moved: the new records taught the model the batch, not a better model across the board.
 
 For 3 crews over 5 days, the Plan covers 29% of the outage risk across 201 failed or critical transformers, in 15 stops.
 

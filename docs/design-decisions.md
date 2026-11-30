@@ -21,7 +21,7 @@ These two answers needed interpreting, and the readings were confirmed along wit
 
 | # | Topic | Decision | Answer |
 |---|---|---|---|
-| Q1 | Workspace | Use the `DEFAULT` profile, `https://dbc-29206da5-d734.cloud.databricks.com`. | Rec |
+| Q1 | Workspace | Build in one personal Databricks workspace, chosen through the CLI profile. | Rec |
 | Q2 | Demo format | Live, presented by Isaac, on an iPhone, with a recorded backup of the retrain and voice steps. No fixed date. | Rec, iPhone instead of Android |
 | Q10 | Build process | Use the installed plugin skills rather than installing the AI Dev Kit. The repo root is the bundle root. Stop for review after each phase, with commits on a feature branch. | Rec |
 | Q11, Q15 | Naming | Predictive Grid in the UI. `predictive-grid` for the bundle, app and Lakebase project; `predictive_grid` for the catalog. | "call it predictive grid", then Rec |
@@ -409,7 +409,7 @@ On 2026-11-29 Isaac cut Phase 7 down to the feeder average Risk. The AI/BI dashb
 
 - **`mean_in_service_risk`:** a new column on `serving.feeder_summary`, so it reaches `gold.feeder_summary` and the Lakebase sync too. It's the average Risk of each Feeder's scored in-service Transformers, rounded to 4 places. Setup creates `ml.predictions` empty, so the column is null until the first scoring run instead of failing the pipeline.
 - **Check:** `pipeline/checks.py` recomputes the average from `serving.transformer` and fails if any Feeder disagrees.
-- **Live result:** built from scratch on 2026-11-30 in the `main` workspace (dbc-23c9f740). All 100 Feeders have an average Risk, from 0.0009 up, with a mean of 0.0045. The check found none that disagree with `serving.transformer`.
+- **Live result:** built from scratch on 2026-11-30 in a new workspace. All 100 Feeders have an average Risk, from 0.0009 up, with a mean of 0.0045. The check found none that disagree with `serving.transformer`.
 - **Fresh-build fixes:** the catalog takes a managed location when the metastore has no storage root, the Lakebase database waits for its project, and `compare` creates its tables empty before the first Challenger so they can be synced. The two-stage first build is in the README.
 - **State left behind:** version 1 is Champion with no Challenger, so the retrain screen has nothing to compare until a retrain. The earlier workspace's after-replay state doesn't apply here.
 
