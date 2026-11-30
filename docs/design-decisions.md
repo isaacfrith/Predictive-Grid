@@ -415,7 +415,7 @@ On 2026-11-29 Isaac cut Phase 7 down to the feeder average Risk. The AI/BI dashb
 
 ## Phase 9 results
 
-The Plan page, specified in issue #2 and designed on 2026-11-30 (Q1–Q25 of that session). Deployed to the `main` workspace on 2026-11-30.
+The Plan page, specified in issue #2 and designed on 2026-11-30 (Q1–Q25 of that session). Deployed to the new workspace on 2026-11-30.
 
 - **Customers supplied:** `serving.transformer.customers` counts meters per Pole, so a Transformer an app Replacement opens inherits its predecessor's customers. The one live unit with no meters on its Pole, `T-008689` (Failed Awaiting Replacement), is estimated from Transformers of the same kVA and flagged `customers_estimated`. The checks match 565,503 customers to 565,503 meters.
 - **Around the bay:** travel between the Bellarine's area and the other owners' areas goes around the top of the bay, over the West Gate Bridge, because a straight line crossed the water. The side comes from the Network Owner, since the Point Nepean and Point Lonsdale tips share a longitude.
