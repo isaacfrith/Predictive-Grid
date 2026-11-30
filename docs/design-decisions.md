@@ -413,6 +413,15 @@ On 2026-11-29 Isaac cut Phase 7 down to the feeder average Risk. The AI/BI dashb
 - **Fresh-build fixes:** the catalog takes a managed location when the metastore has no storage root, the Lakebase database waits for its project, and `compare` creates its tables empty before the first Challenger so they can be synced. The two-stage first build is in the README.
 - **State left behind:** version 1 is Champion with no Challenger, so the retrain screen has nothing to compare until a retrain. The earlier workspace's after-replay state doesn't apply here.
 
+## Phase 9 results
+
+The Plan page, specified in issue #2 and designed on 2026-11-30 (Q1–Q25 of that session). Deployed to the `main` workspace on 2026-11-30.
+
+- **Customers supplied:** `serving.transformer.customers` counts meters per Pole, so a Transformer an app Replacement opens inherits its predecessor's customers. The one live unit with no meters on its Pole, `T-008689` (Failed Awaiting Replacement), is estimated from Transformers of the same kVA and flagged `customers_estimated`. The checks match 565,503 customers to 565,503 meters.
+- **Around the bay:** travel between the Bellarine's area and the other owners' areas goes around the top of the bay, over the West Gate Bridge, because a straight line crossed the water. The side comes from the Network Owner, since the Point Nepean and Point Lonsdale tips share a longitude.
+- **Live solve:** 300 candidates, 3 Crews and 5 days solved in 30.4 seconds through the app, covering 25% of the candidates' Outage Exposure with 15 stops.
+- **Open:** the default candidate list is 978 Transformers, over the 300 cap, so a Planner has to narrow it by owner or Risk Band before solving. With 4-hour Replacements and 8-hour shifts, each Crew-day fits only one Replacement.
+
 ## Unproven until built
 
 | Risk | Tested in | If it fails |
